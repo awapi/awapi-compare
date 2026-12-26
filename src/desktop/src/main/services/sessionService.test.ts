@@ -44,9 +44,11 @@ describe('SessionService (in-memory)', () => {
 describe('SessionService (disk)', () => {
   function makeFakeFs(): { fs: SessionFs; files: Map<string, string> } {
     const files = new Map<string, string>();
+    // The service builds paths with `path.join`, which uses "\\" on Windows.
+    const key = (path: string): string => path.replaceAll('\\', '/');
     const fs: SessionFs = {
       readFile: async (path) => {
-        const v = files.get(path);
+        const v = files.get(key(path));
         if (v === undefined) {
           const err = Object.assign(new Error(`ENOENT: ${path}`), { code: 'ENOENT' });
           throw err;
@@ -54,7 +56,7 @@ describe('SessionService (disk)', () => {
         return v;
       },
       writeFile: async (path, contents) => {
-        files.set(path, contents);
+        files.set(key(path), contents);
       },
       mkdir: async () => undefined,
       readdir: async (dir) =>
@@ -62,7 +64,7 @@ describe('SessionService (disk)', () => {
           .filter((p) => p.startsWith(dir + '/'))
           .map((p) => p.slice(dir.length + 1)),
       unlink: async (path) => {
-        files.delete(path);
+        files.delete(key(path));
       },
     };
     return { fs, files };

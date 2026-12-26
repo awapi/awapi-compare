@@ -1,3 +1,5 @@
+import { normalize } from 'node:path';
+
 import { Volume } from 'memfs';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -621,7 +623,7 @@ describe('FsService.rm — Trash', () => {
     const fs = makeFs({ '/a.txt': 'a' });
     const trash = vi.fn().mockResolvedValue(undefined);
     const r = await svc(fs, trash).rm({ paths: ['/a.txt', '/missing.txt'] });
-    expect(trash.mock.calls).toEqual([['/a.txt']]);
+    expect(trash.mock.calls).toEqual([[normalize('/a.txt')]]);
     expect(r.deleted).toBe(1);
     expect(r.errors.map((e) => e.path)).toEqual(['/missing.txt']);
   });
