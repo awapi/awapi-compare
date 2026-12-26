@@ -1,7 +1,13 @@
 import { Volume } from 'memfs';
 import { describe, expect, it, vi } from 'vitest';
 
-import { mergeDiffOptions, type FsScanRequest, type Rule } from '@awapi/shared';
+import {
+  mergeDiffOptions,
+  planFolderSync,
+  type ComparedPair,
+  type FsScanRequest,
+  type Rule,
+} from '@awapi/shared';
 
 import { FS_ERROR_EXTERNAL_MODIFICATION, FS_ERROR_FILE_TOO_LARGE, FsCodedError, FsService, type FsIo } from './fsService.js';
 import { HashService } from './hashService.js';
@@ -18,8 +24,9 @@ function makeFs(tree: Record<string, string | null>): unknown {
   return vol;
 }
 
-function svc(fs: unknown): FsService {
+function svc(fs: unknown, trash?: (path: string) => Promise<void>): FsService {
   return new FsService({
+    trash,
     scannerOptions: { fs: fs as never },
     hash: new HashService(fs as never),
     io: ioOf(fs),
@@ -60,6 +67,8 @@ function ioOf(fs: unknown): FsIo {
         .then(() => undefined),
     copyFile: (from, to) =>
       (realFs as unknown as { promises: { copyFile(from: string, to: string): Promise<void> } }).promises.copyFile(from, to),
+    utimes: (p, atime, mtime) =>
+      (realFs as unknown as { promises: { utimes(p: string, a: number, m: number): Promise<void> } }).promises.utimes(p, atime, mtime),
     rm: (p, opts) =>
       (realFs as unknown as { promises: { rm(p: string, opts?: { recursive?: boolean; force?: boolean }): Promise<void> } }).promises.rm(p, opts),
     rename: (from, to) =>
@@ -438,14 +447,14 @@ describe('FsService.copy', () => {
 describe('FsService.rm', () => {
   it('deletes a single file', async () => {
     const fs = makeFs({ '/a.txt': 'hi' });
-    const r = await svc(fs).rm({ paths: ['/a.txt'] });
+    const r = await svc(fs).rm({ paths: ['/a.txt'], permanent: true });
     expect(r).toEqual({ deleted: 1, errors: [] });
     await expect(svc(fs).stat({ path: '/a.txt' })).rejects.toBeDefined();
   });
 
   it('removes a directory recursively', async () => {
     const fs = makeFs({ '/d/x.txt': 'x', '/d/sub/y.txt': 'y' });
-    const r = await svc(fs).rm({ paths: ['/d'] });
+    const r = await svc(fs).rm({ paths: ['/d'], permanent: true });
     expect(r.deleted).toBe(1);
     expect(r.errors).toEqual([]);
     await expect(svc(fs).stat({ path: '/d' })).rejects.toBeDefined();
@@ -453,7 +462,7 @@ describe('FsService.rm', () => {
 
   it('records errors for missing paths and continues with the rest', async () => {
     const fs = makeFs({ '/keep.txt': 'k' });
-    const r = await svc(fs).rm({ paths: ['/missing.txt', '/keep.txt'] });
+    const r = await svc(fs).rm({ paths: ['/missing.txt', '/keep.txt'], permanent: true });
     expect(r.deleted).toBe(1);
     expect(r.errors).toHaveLength(1);
     expect(r.errors[0]?.path).toBe('/missing.txt');
@@ -461,7 +470,7 @@ describe('FsService.rm', () => {
 
   it('de-duplicates repeated paths and ignores blanks', async () => {
     const fs = makeFs({ '/a.txt': 'a' });
-    const r = await svc(fs).rm({ paths: ['/a.txt', '/a.txt', ''] });
+    const r = await svc(fs).rm({ paths: ['/a.txt', '/a.txt', ''], permanent: true });
     expect(r.deleted).toBe(1);
     expect(r.errors).toEqual([]);
   });
@@ -487,5 +496,142 @@ describe('FsService.rename', () => {
     await expect(
       svc(fs).rename({ from: '/a.txt', to: '/a.txt' }),
     ).resolves.toBeUndefined();
+  });
+});
+
+type LinkVolume = { symlinkSync(target: string, path: string): void };
+type PromisesVolume = {
+  promises: { readdir(path: string, opts: unknown): Promise<unknown>; lstat(path: string): Promise<unknown> };
+};
+
+/** Make one folder or entry unreadable, as a permission error would. */
+function denyRead(fs: unknown, denied: string): void {
+  const { promises } = fs as PromisesVolume;
+  for (const fn of ['readdir', 'lstat'] as const) {
+    const original = promises[fn].bind(promises) as (path: string, opts?: unknown) => Promise<unknown>;
+    promises[fn] = (path: string, opts?: unknown) =>
+      path === denied && (fn === 'readdir' || denied.endsWith('.txt'))
+        ? Promise.reject(new Error('EACCES'))
+        : original(path, opts);
+  }
+}
+
+const mirror = (pairs: ComparedPair[]): string[] =>
+  planFolderSync(pairs, 'mirror-left-to-right').items.map((i) => `${i.op}:${i.relPath}`);
+
+describe('FsService.scan — unreadable sides', () => {
+  it('never offers to delete entries whose counterpart could not be read', async () => {
+    const fs = makeFs({ '/l/docs/a.txt': 'a', '/r/docs/a.txt': 'a', '/r/docs/b.txt': 'b', '/r/z.txt': 'z' });
+    denyRead(fs, '/l/docs');
+    const r = await svc(fs).scan(req({ leftRoot: '/l', rightRoot: '/r' }));
+    const status = Object.fromEntries(r.pairs.map((p) => [p.relPath, p.status]));
+    expect(status).toEqual({
+      docs: 'error',
+      'docs/a.txt': 'error',
+      'docs/b.txt': 'error',
+      'z.txt': 'right-only',
+    });
+    expect(mirror(r.pairs)).toEqual(['delete-right:z.txt']);
+  });
+
+  it('plans nothing when a whole root is unreadable', async () => {
+    const fs = makeFs({ '/r/a.txt': 'a', '/r/b/c.txt': 'c' });
+    const r = await svc(fs).scan(req({ leftRoot: '/gone', rightRoot: '/r' }));
+    expect(r.pairs.every((p) => p.status === 'error')).toBe(true);
+    expect(mirror(r.pairs)).toEqual([]);
+  });
+
+  it('reports one row for a single unreadable entry', async () => {
+    const fs = makeFs({ '/l/a.txt': 'a', '/r/a.txt': 'a' });
+    denyRead(fs, '/l/a.txt');
+    const r = await svc(fs).scan(req({ leftRoot: '/l', rightRoot: '/r' }));
+    expect(r.pairs).toHaveLength(1);
+    expect(r.pairs[0]).toMatchObject({ relPath: 'a.txt', status: 'error', error: 'left: EACCES' });
+  });
+});
+
+describe('FsService.scan — rules', () => {
+  it('compares a file the rules hide on only one side instead of calling it missing', async () => {
+    const fs = makeFs({ '/l/a.txt': 'xxxxxxxxxx', '/r/a.txt': 'x' });
+    const rules: Rule[] = [{ id: '1', kind: 'exclude', pattern: '**', size: { gt: 5 }, enabled: true }];
+    const r = await svc(fs).scan(req({ leftRoot: '/l', rightRoot: '/r', rules }));
+    expect(r.pairs).toHaveLength(1);
+    expect(r.pairs[0]?.left).toBeDefined();
+    expect(r.pairs[0]?.right).toBeDefined();
+  });
+
+  it('does not read the contents of an excluded folder', async () => {
+    const fs = makeFs({ '/l/node_modules/p/i.js': 'x', '/l/a.txt': 'a' });
+    denyRead(fs, '/l/node_modules');
+    const rules: Rule[] = [
+      { id: '1', kind: 'exclude', pattern: 'node_modules', target: 'name', scope: 'folder', enabled: true },
+    ];
+    const r = await svc(fs).scan(req({ leftRoot: '/l', rightRoot: '', rules }));
+    expect(r.pairs.map((p) => p.relPath)).toEqual(['a.txt']);
+  });
+});
+
+describe('FsService.copy — safety', () => {
+  it('keeps the modified time of the source', async () => {
+    const fs = makeFs({ '/l/a.txt': 'a', '/r': null });
+    (fs as { utimesSync(p: string, a: number, m: number): void }).utimesSync('/l/a.txt', 1e9, 1e9);
+    await svc(fs).copy({ from: '/l/a.txt', to: '/r/a.txt' });
+    expect((await svc(fs).stat({ path: '/r/a.txt' })).mtimeMs).toBe(1e12);
+    const r = await svc(fs).scan(req({ leftRoot: '/l', rightRoot: '/r' }));
+    expect(r.pairs[0]?.status).toBe('identical');
+  });
+
+  it('still succeeds when the modified time cannot be set', async () => {
+    const fs = makeFs({ '/a.txt': 'a' });
+    const io = { ...ioOf(fs), utimes: () => Promise.reject(new Error('EPERM')) };
+    const r = await new FsService({ io }).copy({ from: '/a.txt', to: '/b.txt' });
+    expect(r).toEqual({ copied: 1, skipped: 0, errors: [] });
+  });
+
+  it('refuses to write through a symbolic link', async () => {
+    const fs = makeFs({ '/l/f': 'NEW', '/l/d/f': 'NEW', '/outside/f': 'ORIGINAL', '/r': null });
+    (fs as LinkVolume).symlinkSync('/outside/f', '/r/f');
+    (fs as LinkVolume).symlinkSync('/outside', '/r/d');
+    const service = svc(fs);
+    for (const [from, to] of [
+      ['/l/f', '/r/f'],
+      ['/l/d', '/r/d'],
+      ['/l/d/f', '/r/d/f'],
+    ] as const) {
+      const r = await service.copy({ from, to, toRoot: '/r', overwrite: true });
+      expect(r.copied).toBe(0);
+      expect(r.errors[0]?.message).toMatch(/symbolic link/);
+    }
+    const outside = await service.read({ path: '/outside/f' });
+    expect(new TextDecoder().decode(outside.data)).toBe('ORIGINAL');
+  });
+
+  it('refuses when the destination root is gone or does not contain the target', async () => {
+    const fs = makeFs({ '/l/a.txt': 'a', '/r': null });
+    const gone = await svc(fs).copy({ from: '/l/a.txt', to: '/gone/a.txt', toRoot: '/gone' });
+    expect(gone.errors[0]?.message).toMatch(/not available/);
+    await expect(svc(fs).stat({ path: '/gone' })).rejects.toBeDefined();
+    const outside = await svc(fs).copy({ from: '/l/a.txt', to: '/r/../x.txt', toRoot: '/r' });
+    expect(outside.errors[0]?.message).toMatch(/outside/);
+  });
+});
+
+describe('FsService.rm — Trash', () => {
+  it('moves entries to the Trash by default', async () => {
+    const fs = makeFs({ '/a.txt': 'a' });
+    const trash = vi.fn().mockResolvedValue(undefined);
+    const r = await svc(fs, trash).rm({ paths: ['/a.txt', '/missing.txt'] });
+    expect(trash.mock.calls).toEqual([['/a.txt']]);
+    expect(r.deleted).toBe(1);
+    expect(r.errors.map((e) => e.path)).toEqual(['/missing.txt']);
+  });
+
+  it('never deletes permanently when the Trash fails or is unavailable', async () => {
+    const fs = makeFs({ '/a.txt': 'a' });
+    const failing = await svc(fs, () => Promise.reject(new Error('no trash'))).rm({ paths: ['/a.txt'] });
+    expect(failing.errors[0]?.message).toMatch(/no trash.*Preferences/);
+    const missing = await svc(fs).rm({ paths: ['/a.txt'] });
+    expect(missing.errors).toHaveLength(1);
+    expect((await svc(fs).stat({ path: '/a.txt' })).type).toBe('file');
   });
 });

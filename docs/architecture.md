@@ -66,6 +66,25 @@ mount in `App.tsx` and pre-populates the first compare tab. See
 [`docs/user-guide.md`](user-guide.md#command-line--launch-flags) for the
 user-facing contract.
 
+`launchSession.ts` turns the parsed arguments into that session: it tells
+files from folders and combines `--compare-pending` with the path stored by an
+earlier `--set-left`.
+
+### Finder and Explorer
+
+`ShellIntegrationService` adds the menu entries behind `shell.register`,
+`shell.unregister` and `shell.status`: registry keys plus the `src/shellex`
+extension on Windows, Automator workflows in `~/Library/Services`
+(`macQuickActions.ts`) on macOS. Both start the app with the flags above.
+Removing the entries in Preferences leaves a marker file so the next launch on
+Windows does not add them back.
+
+### Updates
+
+`UpdaterService` compares the latest GitHub release with the running version.
+Where `canInstallUpdates` allows it, `updater.download` and `updater.install`
+hand over to `electron-updater`, which is loaded only then.
+
 ### Three-way merge
 
 `--output` (with `--left` / `--right`, optional `--base`) yields an

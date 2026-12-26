@@ -1,26 +1,42 @@
 #!/usr/bin/env node
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+
 import { parseCliArgs } from './args.js';
+import { appArgs, findApp } from './launch.js';
+
+const USAGE = `Usage: awapi-compare <left> <right> [--mode quick|thorough|binary]
+       awapi-compare --left <left> --right <right> [--base <base>] --output <merged>
+`;
 
 /**
- * CLI entry point. For v1 this simply validates the invocation and prints
- * the parsed session; a later task will hand off to the running desktop
- * app via a named IPC socket (falling back to spawning a new instance).
+ * Start the desktop app and wait for it, passing its exit code on, so the
+ * command works as a `git difftool` / `git mergetool`.
  */
-function main(argv: readonly string[]): number {
+function main(argv: readonly string[]): void {
   try {
-    const parsed = parseCliArgs(argv);
-    process.stdout.write(
-      `AwapiCompare CLI\n  left:  ${parsed.left}\n  right: ${parsed.right}\n  mode:  ${parsed.mode}\n` +
-        (parsed.rulesFile ? `  rules: ${parsed.rulesFile}\n` : ''),
-    );
-    // TODO(Phase 10): hand off to running app / spawn new instance.
-    return 0;
+    const cli = parseCliArgs(argv);
+    const app = findApp({
+      platform: process.platform,
+      env: process.env,
+      home: homedir(),
+      exists: existsSync,
+    });
+    const env = { ...process.env };
+    // Set inside some editors' terminals; it would start the app as plain Node.
+    delete env['ELECTRON_RUN_AS_NODE'];
+    const child = spawn(app, appArgs(cli, process.cwd()), { stdio: 'inherit', env });
+    child.on('error', (err) => fail(err.message));
+    child.on('exit', (code) => process.exit(code ?? 1));
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    process.stderr.write(`awapi-compare: ${msg}\n`);
-    process.stderr.write('Usage: awapi-compare <left> <right> [--mode quick|thorough|binary] [--rules file]\n');
-    return 2;
+    fail(`${err instanceof Error ? err.message : String(err)}\n${USAGE.trimEnd()}`);
   }
 }
 
-process.exit(main(process.argv.slice(2)));
+function fail(message: string): void {
+  process.stderr.write(`awapi-compare: ${message}\n`);
+  process.exit(2);
+}
+
+main(process.argv.slice(2));

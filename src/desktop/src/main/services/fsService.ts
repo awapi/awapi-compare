@@ -28,8 +28,8 @@ import * as nodePath from 'node:path';
 
 import { classifyPair } from './diffService.js';
 import { HashService } from './hashService.js';
-import { pairingKey } from './pairing.js';
-import { compileRules, evaluate } from './ruleMatcher.js';
+import { pairEntries, pairingKey } from './pairing.js';
+import { compileRules, evaluate, excludesWholeFolder } from './ruleMatcher.js';
 import type { ScannerOptions } from './scanner.js';
 import { scan as scanTree } from './scanner.js';
 
@@ -77,6 +77,8 @@ export interface FsIo {
     isDirectory(): boolean;
     isSymbolicLink(): boolean;
   }>;
+  /** Used by `fs.copy` to keep the source's modified time (seconds). */
+  utimes(path: string, atime: number, mtime: number): Promise<void>;
   /** Used by `fs.rm`. */
   rm(path: string, options?: { recursive?: boolean; force?: boolean }): Promise<void>;
   /** Used by `fs.rename`. */
@@ -116,6 +118,8 @@ export interface FsServiceDeps {
    * `node:fs.promises`.
    */
   io?: FsIo;
+  /** Moves an entry to the Trash / Recycle Bin (`shell.trashItem`). */
+  trash?: (path: string) => Promise<void>;
 }
 
 /**
@@ -163,12 +167,8 @@ export class FsService {
       signal,
     };
 
-    // Each side maps `pairingKey -> entry`. Two entries (one per side)
-    // pair iff they yield the same key under the active pairing
-    // options (case / extension / Unicode-normalisation).
-    const leftMap = new Map<string, FsEntry>();
-    const rightMap = new Map<string, FsEntry>();
-    const errors: Array<{ side: 'left' | 'right'; relPath: string; message: string }> = [];
+    const leftSide = newSide();
+    const rightSide = newSide();
 
     let scanned = 0;
     const emitProgress = (currentPath?: string): void => {
@@ -186,47 +186,53 @@ export class FsService {
 
     await Promise.all([
       leftRootProvided
-        ? collectSide(
-            req.leftRoot,
-            options,
-            compiledRules,
-            diffOptions,
-            leftMap,
-            (relPath, message) => {
-              errors.push({ side: 'left', relPath, message });
-            },
-            emitProgress,
-          )
-        : Promise.resolve(),
+        ? collectSide(req.leftRoot, options, compiledRules, leftSide, emitProgress)
+        : undefined,
       rightRootProvided
-        ? collectSide(
-            req.rightRoot,
-            options,
-            compiledRules,
-            diffOptions,
-            rightMap,
-            (relPath, message) => {
-              errors.push({ side: 'right', relPath, message });
-            },
-            emitProgress,
-          )
-        : Promise.resolve(),
+        ? collectSide(req.rightRoot, options, compiledRules, rightSide, emitProgress)
+        : undefined,
     ]);
 
     if (signal.aborted) return cancelledResult();
 
-    const keys = new Set<string>([...leftMap.keys(), ...rightMap.keys()]);
+    const leftErrors = new ScanErrors('left', leftSide.errors, diffOptions.pairing);
+    const rightErrors = new ScanErrors('right', rightSide.errors, diffOptions.pairing);
     const pairs: ComparedPair[] = [];
 
-    for (const key of [...keys].sort()) {
+    for (const { left, right } of pairEntries(
+      leftSide.entries,
+      rightSide.entries,
+      diffOptions.pairing,
+    )) {
       if (signal.aborted) return cancelledResult();
-      const left = leftMap.get(key);
-      const right = rightMap.get(key);
+      // An entry hidden by the rules on one side only (e.g. by a size rule)
+      // still exists there, so it must not be reported as missing.
+      const leftHidden = !left || leftSide.excluded.has(left);
+      const rightHidden = !right || rightSide.excluded.has(right);
+      if (leftHidden && rightHidden) continue;
+
+      // "Missing" is only trustworthy when the other side could be read.
+      const error =
+        (left && leftErrors.take(left.relPath)) ??
+        (right && rightErrors.take(right.relPath)) ??
+        (!right && left ? rightErrors.covering(left.relPath) : undefined) ??
+        (!left && right ? leftErrors.covering(right.relPath) : undefined);
+      if (error !== undefined) {
+        const pair: ComparedPair = {
+          relPath: left?.relPath ?? right?.relPath ?? '',
+          status: 'error',
+          error,
+        };
+        if (left) pair.left = left;
+        if (right) pair.right = right;
+        pairs.push(pair);
+        continue;
+      }
       pairs.push(await this.classifyAndHash(left, right, req, diffOptions));
     }
 
-    for (const e of errors) {
-      pairs.push({ relPath: e.relPath, status: 'error', error: `${e.side}: ${e.message}` });
+    for (const e of [...leftErrors.remaining(), ...rightErrors.remaining()]) {
+      pairs.push({ relPath: e.relPath, status: 'error', error: e.message });
     }
 
     return { pairs, durationMs: Date.now() - started };
@@ -389,8 +395,39 @@ export class FsService {
     const result: FsCopyResult = { copied: 0, skipped: 0, errors: [] };
     const overwrite = req.overwrite === true;
     const dryRun = req.dryRun === true;
+    if (req.toRoot !== undefined) {
+      const problem = await this.checkDestination(req.toRoot, req.to);
+      if (problem) {
+        result.errors.push({ path: req.to, message: problem });
+        return result;
+      }
+    }
     await this.copyRecursive(req.from, req.to, overwrite, dryRun, result);
     return result;
+  }
+
+  /**
+   * Explain why `to` must not be written, or return `null` when it is fine:
+   * the root has to exist (an unplugged drive must not be recreated as a plain
+   * folder) and no folder between it and `to` may be a symbolic link.
+   */
+  private async checkDestination(root: string, to: string): Promise<string | null> {
+    const rel = nodePath.relative(root, to);
+    if (rel === '..' || rel.startsWith(`..${nodePath.sep}`) || nodePath.isAbsolute(rel)) {
+      return `Destination is outside ${root}`;
+    }
+    const rootIsDir = await this.io.stat(root).then((s) => s.isDirectory(), () => false);
+    if (!rootIsDir) return `Destination folder is not available: ${root}`;
+    let current = root;
+    for (const part of rel.split(nodePath.sep).slice(0, -1)) {
+      current = nodePath.join(current, part);
+      if (await this.isSymlink(current)) return symlinkMessage(current);
+    }
+    return null;
+  }
+
+  private isSymlink(path: string): Promise<boolean> {
+    return this.io.lstat(path).then((s) => s.isSymbolicLink(), () => false);
   }
 
   private async copyRecursive(
@@ -411,6 +448,12 @@ export class FsService {
       // Conservative: never follow symlinks during copy. Skip and let
       // the caller surface the count if needed.
       result.skipped += 1;
+      return;
+    }
+    // Writing to a link would change whatever it points at, possibly outside
+    // the compared folders.
+    if ((stat.isDirectory() || stat.isFile()) && (await this.isSymlink(to))) {
+      result.errors.push({ path: to, message: symlinkMessage(to) });
       return;
     }
     if (stat.isDirectory()) {
@@ -471,7 +514,12 @@ export class FsService {
       result.copied += 1;
     } catch (err) {
       result.errors.push({ path: from, message: errMessage(err) });
+      return;
     }
+    // Without this the copy would look newer than its source. Some network
+    // drives refuse it; the contents are copied either way.
+    const seconds = stat.mtimeMs / 1000;
+    await this.io.utimes(to, seconds, seconds).catch(() => undefined);
   }
 
   private async rmImpl(req: FsRmRequest): Promise<FsRmResult> {
@@ -481,13 +529,31 @@ export class FsService {
       if (!path || seen.has(path)) continue;
       seen.add(path);
       try {
-        await this.io.rm(path, { recursive: true, force: false });
+        if (req.permanent === true) {
+          await this.io.rm(path, { recursive: true, force: false });
+        } else {
+          await this.io.lstat(path);
+          await this.moveToTrash(path);
+        }
         result.deleted += 1;
       } catch (err) {
         result.errors.push({ path, message: errMessage(err) });
       }
     }
     return result;
+  }
+
+  private async moveToTrash(path: string): Promise<void> {
+    if (!this.deps.trash) throw new Error('The Trash is not available');
+    try {
+      // Windows only accepts native separators here.
+      await this.deps.trash(nodePath.normalize(path));
+    } catch (err) {
+      throw new Error(
+        `Could not move to the Trash: ${errMessage(err)}. ` +
+          'Network drives may not have one; you can switch to permanent deletion in Preferences.',
+      );
+    }
   }
 
   private async renameImpl(req: FsRenameRequest): Promise<void> {
@@ -539,24 +605,81 @@ export class FsService {
   }
 }
 
+interface ScannedSide {
+  /** Every entry found, including the ones hidden by rules. */
+  entries: FsEntry[];
+  excluded: Set<FsEntry>;
+  errors: Array<{ relPath: string; message: string }>;
+}
+
+function newSide(): ScannedSide {
+  return { entries: [], excluded: new Set(), errors: [] };
+}
+
 async function collectSide(
   root: string,
   options: ScannerOptions,
   compiledRules: ReturnType<typeof compileRules>,
-  diffOptions: DiffOptions,
-  into: Map<string, FsEntry>,
-  onError: (relPath: string, message: string) => void,
+  into: ScannedSide,
   onProgress: (currentPath?: string) => void,
 ): Promise<void> {
-  for await (const item of scanTree(root, options)) {
+  const skipContents = (dir: FsEntry): boolean => excludesWholeFolder(compiledRules, dir);
+  for await (const item of scanTree(root, { ...options, skipContents })) {
     if (item.kind === 'error') {
-      onError(item.relPath, item.message);
+      into.errors.push({ relPath: item.relPath, message: item.message });
       continue;
     }
-    if (evaluate(compiledRules, item.entry) === 'excluded') continue;
-    const key = pairingKey(item.entry.relPath, diffOptions.pairing);
-    into.set(key, item.entry);
-    onProgress(item.entry.relPath);
+    into.entries.push(item.entry);
+    if (evaluate(compiledRules, item.entry) === 'excluded') into.excluded.add(item.entry);
+    else onProgress(item.entry.relPath);
+  }
+}
+
+/** Paths that could not be read on one side of a scan. */
+class ScanErrors {
+  private readonly byKey = new Map<string, { relPath: string; message: string; taken: boolean }>();
+
+  constructor(
+    side: 'left' | 'right',
+    errors: ScannedSide['errors'],
+    private readonly pairing: DiffOptions['pairing'],
+  ) {
+    for (const e of errors) {
+      this.byKey.set(this.key(e.relPath), {
+        relPath: e.relPath,
+        message: `${side}: ${e.message}`,
+        taken: false,
+      });
+    }
+  }
+
+  private key(relPath: string): string {
+    return pairingKey(relPath, { ...this.pairing, ignoreExtension: false });
+  }
+
+  /** The error for exactly this path; it is then not reported separately. */
+  take(relPath: string): string | undefined {
+    if (this.byKey.size === 0) return undefined;
+    const e = this.byKey.get(this.key(relPath));
+    if (e) e.taken = true;
+    return e?.message;
+  }
+
+  /** The error for this path or any folder containing it (including the root). */
+  covering(relPath: string): string | undefined {
+    if (this.byKey.size === 0) return undefined;
+    const own = this.take(relPath);
+    if (own !== undefined) return own;
+    const key = this.key(relPath);
+    for (let i = key.lastIndexOf('/'); i > 0; i = key.lastIndexOf('/', i - 1)) {
+      const e = this.byKey.get(key.slice(0, i));
+      if (e) return e.message;
+    }
+    return this.byKey.get('')?.message;
+  }
+
+  remaining(): Array<{ relPath: string; message: string }> {
+    return [...this.byKey.values()].filter((e) => !e.taken);
   }
 }
 
@@ -574,6 +697,10 @@ async function safeHash(
 function joinAbs(root: string, rel: string): string {
   if (root.endsWith('/') || root.endsWith('\\')) return root + rel;
   return `${root}/${rel}`;
+}
+
+function symlinkMessage(path: string): string {
+  return `Not copied: ${path} is a symbolic link`;
 }
 
 function errMessage(err: unknown): string {

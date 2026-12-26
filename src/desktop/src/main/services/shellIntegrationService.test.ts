@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { Volume } from 'memfs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   ShellIntegrationService,
@@ -8,6 +9,7 @@ import {
   buildRegisterScript,
   buildUnregisterScript,
 } from './shellIntegrationService.js';
+import type { QuickActionFs } from './macQuickActions.js';
 
 // ---- helpers ---------------------------------------------------------------
 
@@ -17,28 +19,55 @@ function makeExec() {
 
 // ---- platform guards -------------------------------------------------------
 
+const REAL_PLATFORM = process.platform;
+
+function onPlatform(platform: NodeJS.Platform): void {
+  Object.defineProperty(process, 'platform', { value: platform });
+}
+
+afterEach(() => onPlatform(REAL_PLATFORM));
+
+/** Never touches the real `~/Library/Services`. */
+function makeService(exec = makeExec()) {
+  const vol = Volume.fromJSON({ '/data/x': '', '/services/Other.workflow/x': '' });
+  const fs = vol.promises as unknown as QuickActionFs;
+  return { svc: new ShellIntegrationService('/data', exec, { fs, servicesDir: '/services' }), vol, exec };
+}
+
 describe('ShellIntegrationService — platform guards', () => {
-  it('register() throws on unsupported platforms (non-win32)', async () => {
-    if (process.platform !== 'win32') {
-      const svc = new ShellIntegrationService('', makeExec());
-      await expect(svc.register('/path/to/app')).rejects.toThrow(/Windows/);
-    }
+  it('does nothing on Linux', async () => {
+    onPlatform('linux');
+    const { svc, exec } = makeService();
+    await expect(svc.register('/path/to/app')).rejects.toThrow(/only supported on Windows and macOS/);
+    await expect(svc.unregister()).resolves.toBeUndefined();
+    await expect(svc.isRegistered()).resolves.toBe(false);
+    expect(exec).not.toHaveBeenCalled();
+  });
+});
+
+describe('ShellIntegrationService — macOS', () => {
+  const exe = '/Applications/AwapiCompare.app/Contents/MacOS/AwapiCompare';
+
+  it('installs and removes the Finder Quick Actions', async () => {
+    onPlatform('darwin');
+    const { svc, vol, exec } = makeService();
+    await svc.enable(exe);
+    await expect(svc.isRegistered(exe)).resolves.toBe(true);
+    expect(vol.readdirSync('/services')).toHaveLength(3);
+    await svc.disable();
+    await expect(svc.isRegistered(exe)).resolves.toBe(false);
+    expect(vol.readdirSync('/services')).toEqual(['Other.workflow']);
+    expect(exec).not.toHaveBeenCalled();
   });
 
-  it('unregister() resolves without calling exec on non-win32', async () => {
-    const exec = makeExec();
-    const svc = new ShellIntegrationService('', exec);
-    if (process.platform !== 'win32') {
-      await expect(svc.unregister()).resolves.toBeUndefined();
-      expect(exec).not.toHaveBeenCalled();
-    }
-  });
-
-  it('isRegistered() returns false on non-win32 platforms', async () => {
-    const svc = new ShellIntegrationService('', makeExec());
-    if (process.platform !== 'win32') {
-      expect(await svc.isRegistered()).toBe(false);
-    }
+  it('remembers that the user removed the entries until they add them again', async () => {
+    onPlatform('darwin');
+    const { svc } = makeService();
+    await expect(svc.isOptedOut()).resolves.toBe(false);
+    await svc.disable();
+    await expect(svc.isOptedOut()).resolves.toBe(true);
+    await svc.enable(exe);
+    await expect(svc.isOptedOut()).resolves.toBe(false);
   });
 });
 

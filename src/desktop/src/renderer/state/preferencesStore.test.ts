@@ -29,7 +29,10 @@ describe('loadInitialPreferences', () => {
     const storage = memoryStorage({
       [PREFERENCES_STORAGE_KEY]: JSON.stringify({ confirmOverwriteOnCopy: false }),
     });
-    expect(loadInitialPreferences({ storage })).toEqual({ confirmOverwriteOnCopy: false });
+    expect(loadInitialPreferences({ storage })).toEqual({
+      ...DEFAULT_PREFERENCES,
+      confirmOverwriteOnCopy: false,
+    });
   });
 
   it('falls back to defaults when the persisted JSON is corrupt', () => {
@@ -45,7 +48,7 @@ describe('createPreferencesStore', () => {
     useStore.getState().setConfirmOverwriteOnCopy(false);
     expect(useStore.getState().confirmOverwriteOnCopy).toBe(false);
     expect(storage.snapshot()[PREFERENCES_STORAGE_KEY]).toBe(
-      JSON.stringify({ confirmOverwriteOnCopy: false }),
+      JSON.stringify({ ...DEFAULT_PREFERENCES, confirmOverwriteOnCopy: false }),
     );
   });
 
@@ -64,7 +67,7 @@ describe('createPreferencesStore', () => {
   it('setPreferences replaces the entire snapshot', () => {
     const storage = memoryStorage();
     const useStore = createPreferencesStore({ storage });
-    useStore.getState().setPreferences({ confirmOverwriteOnCopy: false });
+    useStore.getState().setPreferences({ ...DEFAULT_PREFERENCES, confirmOverwriteOnCopy: false });
     expect(useStore.getState().confirmOverwriteOnCopy).toBe(false);
   });
 });

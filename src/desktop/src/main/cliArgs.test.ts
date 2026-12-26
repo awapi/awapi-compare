@@ -329,10 +329,6 @@ describe('parseDesktopArgs', () => {
     if (r?.kind === 'compare') expect(r.session.mode).toBe('thorough');
   });
 
-  it('one positional path does not trigger a compare (returns null)', () => {
-    expect(parseDesktopArgs([resolve('/work/a')], opts)).toBeNull();
-  });
-
   it('positional paths are ignored when --left/--right flags are present', () => {
     const r = parseDesktopArgs(
       ['--left', './a', '--right', './b', resolve('/work/c'), resolve('/work/d')],
@@ -343,5 +339,13 @@ describe('parseDesktopArgs', () => {
       expect(r.session.leftRoot).toBe(resolve(CWD, 'a'));
       expect(r.session.rightRoot).toBe(resolve(CWD, 'b'));
     }
+  });
+});
+
+describe('a single bare path', () => {
+  it('becomes the left side', () => {
+    const path = resolve('/x/a.txt');
+    expect(parseDesktopArgs([path], { env: {} })).toEqual({ kind: 'openLeft', path });
+    expect(parseDesktopArgs(['a.txt'], { env: {}, cwd: resolve('/x') })).toEqual({ kind: 'openLeft', path });
   });
 });

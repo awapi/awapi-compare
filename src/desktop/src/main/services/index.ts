@@ -14,7 +14,7 @@ import { SessionService, type SessionServiceDeps } from './sessionService.js';
 import { RecentsService, type RecentsServiceDeps } from './recentsService.js';
 import { ShellIntegrationService } from './shellIntegrationService.js';
 import { SftpService } from './sftpService.js';
-import { UpdaterService } from './updaterService.js';
+import { UpdaterService, canInstallUpdates, type AutoUpdaterLike } from './updaterService.js';
 
 export { installApplicationMenu } from './menuService.js';
 
@@ -51,18 +51,42 @@ export interface CreateServicesOptions {
   initialCompare?: InitialCompareSession | null;
   /** Shell integration service instance (created in main/index.ts). */
   shellIntegration?: ShellIntegrationService;
+  /** Replaces the default GitHub-backed updater (used by tests). */
+  updater?: UpdaterService;
+  /** Called right before the app quits to install an update. */
+  beforeUpdateInstall?: () => void;
+}
+
+async function loadAutoUpdater(): Promise<AutoUpdaterLike> {
+  // CommonJS package: the lazy `autoUpdater` getter lives on the default export.
+  const { default: electronUpdater } = await import('electron-updater');
+  return electronUpdater.autoUpdater;
+}
+
+function createUpdater(beforeInstall?: () => void): UpdaterService {
+  return new UpdaterService({
+    currentVersion: app.getVersion(),
+    fetch: (...args) => globalThis.fetch(...args),
+    canInstall: canInstallUpdates({
+      platform: process.platform,
+      isPackaged: app.isPackaged,
+      appImagePath: process.env['APPIMAGE'],
+    }),
+    loadAutoUpdater,
+    beforeInstall,
+  });
 }
 
 export function createServices(options: CreateServicesOptions = {}): Services {
   return {
-    fs: new FsService(),
+    fs: new FsService({ trash: (path) => shell.trashItem(path) }),
     hash: new HashService(),
     diff: new DiffService(),
     rules: new RulesService(options.rules),
     session: new SessionService(options.session),
     recents: new RecentsService(options.recents),
     sftp: new SftpService(),
-    updater: new UpdaterService(),
+    updater: options.updater ?? createUpdater(options.beforeUpdateInstall),
     cli: new CliService(),
     dialog: new DialogService(options.dialog),
     shellIntegration: options.shellIntegration ?? new ShellIntegrationService(''),
@@ -177,13 +201,13 @@ export function registerIpcHandlers(ipcMain: IpcMain, services: Services): void 
   ipcMain.handle(IpcChannel.AppGetInitialCompare, () => services.initialCompare);
 
   ipcMain.handle(IpcChannel.ShellIntegrationStatus, () =>
-    wrap(() => services.shellIntegration.isRegistered()),
+    wrap(() => services.shellIntegration.isRegistered(app.getPath('exe'))),
   );
   ipcMain.handle(IpcChannel.ShellIntegrationRegister, () =>
-    wrap(() => services.shellIntegration.register(app.getPath('exe'))),
+    wrap(() => services.shellIntegration.enable(app.getPath('exe'))),
   );
   ipcMain.handle(IpcChannel.ShellIntegrationUnregister, () =>
-    wrap(() => services.shellIntegration.unregister()),
+    wrap(() => services.shellIntegration.disable()),
   );
 }
 

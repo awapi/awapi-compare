@@ -20,8 +20,9 @@ import {
 } from './state/stores.js';
 import { getSessionStore } from './state/sessionRegistry.js';
 import { getTabSaveHandler } from './state/tabSaveRegistry.js';
-import { DEFAULT_DIFF_OPTIONS, type DiffOptions, type Rule, type Session } from '@awapi/shared';
+import { DEFAULT_DIFF_OPTIONS, type DiffOptions, type Rule, type Session, type UpdaterCheckResult } from '@awapi/shared';
 import { basename } from './paths.js';
+import { startupUpdateCheck } from './startupUpdateCheck.js';
 
 export function App(): JSX.Element {
   const theme = useThemeStore((s) => s.theme);
@@ -42,11 +43,7 @@ export function App(): JSX.Element {
   const [diffOptionsOpen, setDiffOptionsOpen] = useState(false);
   const [preferencesOpen, setPreferencesOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
-  const [updateCheckResult, setUpdateCheckResult] = useState<{
-    available: boolean;
-    version?: string;
-    url?: string;
-  } | null>(null);
+  const [updateCheckResult, setUpdateCheckResult] = useState<UpdaterCheckResult | null>(null);
   const [platform, setPlatform] = useState<string | undefined>(undefined);
   const [openSessionOpen, setOpenSessionOpen] = useState(false);
   const [saveSessionOpen, setSaveSessionOpen] = useState(false);
@@ -55,7 +52,24 @@ export function App(): JSX.Element {
   const confirmOverwriteOnCopy = usePreferencesStore(
     (s) => s.confirmOverwriteOnCopy,
   );
+  const deleteToTrash = usePreferencesStore((s) => s.deleteToTrash);
+  const checkForUpdates = usePreferencesStore((s) => s.checkForUpdates);
   const setPreferences = usePreferencesStore((s) => s.setPreferences);
+
+  useEffect(() => {
+    if (!window.awapi) return;
+    void startupUpdateCheck({
+      enabled: usePreferencesStore.getState().checkForUpdates,
+      api: window.awapi,
+      storage: window.localStorage,
+      now: Date.now(),
+    }).then(
+      (result) => {
+        if (result) setUpdateCheckResult(result);
+      },
+      (err: unknown) => console.warn('[awapi] update check failed:', err),
+    );
+  }, []);
 
   // Fetch platform once on mount.
   useEffect(() => {
@@ -124,7 +138,9 @@ export function App(): JSX.Element {
             );
           } else if (initial.type === 'file') {
             // Open a standalone file-diff tab (no parent folder scan needed).
-            const title = `${basename(initial.leftPath)} ↔ ${basename(initial.rightPath)}`;
+            const title = initial.rightPath
+              ? `${basename(initial.leftPath)} ↔ ${basename(initial.rightPath)}`
+              : basename(initial.leftPath);
             useWorkspaceStore.getState().openFileDiffTab(
               basename(initial.leftPath),
               title,
@@ -270,23 +286,27 @@ export function App(): JSX.Element {
   // tab through the same Save / Don't Save / Cancel prompt, then
   // either tell main to actually close the window or simply ignore
   // (cancel).
+  const resolveUnsavedTabs = async (): Promise<boolean> => {
+    const dirtyTabs = useWorkspaceStore
+      .getState()
+      .tabs.filter((t) => t.dirty === true);
+    for (const tab of dirtyTabs) {
+      // Focus the dirty tab so the user knows which file the
+      // prompt is about.
+      useWorkspaceStore.getState().setActiveTab(tab.id);
+      if (!(await confirmTabCloseable(tab.id))) return false;
+      // Mark the tab clean so subsequent close logic doesn't
+      // re-prompt.
+      useWorkspaceStore.getState().setTabDirty(tab.id, false);
+    }
+    return true;
+  };
+
   useEffect(() => {
     if (!window.awapi?.app?.onCloseRequest) return;
     return window.awapi.app.onCloseRequest(() => {
       void (async () => {
-        const dirtyTabs = useWorkspaceStore
-          .getState()
-          .tabs.filter((t) => t.dirty === true);
-        for (const tab of dirtyTabs) {
-          // Focus the dirty tab so the user knows which file the
-          // prompt is about.
-          useWorkspaceStore.getState().setActiveTab(tab.id);
-          if (!(await confirmTabCloseable(tab.id))) return;
-          // Mark the tab clean so subsequent close logic doesn't
-          // re-prompt.
-          useWorkspaceStore.getState().setTabDirty(tab.id, false);
-        }
-        window.awapi?.app?.closeWindow?.();
+        if (await resolveUnsavedTabs()) window.awapi?.app?.closeWindow?.();
       })();
     });
   }, []);
@@ -387,8 +407,6 @@ export function App(): JSX.Element {
     });
   }, [activeTabId, activeCompareId]);
 
-  // (Shell registration status fetch removed — macOS Finder integration not supported)
-
   return (
     <div className="awapi-app">
       <Tabs
@@ -469,7 +487,7 @@ export function App(): JSX.Element {
       ) : null}
       {preferencesOpen ? (
         <PreferencesDialog
-          value={{ confirmOverwriteOnCopy }}
+          value={{ confirmOverwriteOnCopy, deleteToTrash, checkForUpdates }}
           onSave={(next) => {
             setPreferences(next);
             setPreferencesOpen(false);
@@ -480,9 +498,10 @@ export function App(): JSX.Element {
       ) : null}
       {updateCheckResult !== null ? (
         <UpdateCheckDialog
-          available={updateCheckResult.available}
-          version={updateCheckResult.version}
-          url={updateCheckResult.url}
+          result={updateCheckResult}
+          onInstall={async () => {
+            if (await resolveUnsavedTabs()) await window.awapi?.updater.install();
+          }}
           onClose={() => setUpdateCheckResult(null)}
         />
       ) : null}

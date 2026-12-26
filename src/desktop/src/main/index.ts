@@ -3,9 +3,10 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BrowserWindow, Menu, app, ipcMain } from 'electron';
 
-import { IpcChannel, type InitialCompareSession } from '@awapi/shared';
+import { IpcChannel } from '@awapi/shared';
 
 import { parseDesktopArgs } from './cliArgs.js';
+import { resolveLaunchSession, userArgs } from './launchSession.js';
 import { mergeExitCode, type FileStamp } from './mergeExit.js';
 import {
   attachProgressBridge,
@@ -96,16 +97,13 @@ void app.whenReady().then(async () => {
 
   let args = null;
   try {
-    // Skip the executable + script paths in `process.argv`. In packaged
-    // builds argv[0] is the Electron binary and argv[1+] are user args;
-    // in `electron-vite dev` the same shape holds.
-    args = parseDesktopArgs(process.argv.slice(1));
+    args = parseDesktopArgs(userArgs(process.argv, app.isPackaged));
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.error(`[awapi] CLI argument error: ${msg}`);
   }
 
-  // --register-shell / --unregister-shell: manage Explorer context menu entries.
+  // --register-shell / --unregister-shell: manage Explorer / Finder menu entries.
   if (args?.kind === 'registerShell') {
     try {
       await shellIntegration.register(app.getPath('exe'));
@@ -129,6 +127,8 @@ void app.whenReady().then(async () => {
   // exit immediately so Explorer doesn't wait on a visible window.
   const pendingPickFile = join(userDataPath, 'shell-pick.json');
   if (args?.kind === 'setLeft') {
+    // No window follows, so don't bounce in the macOS Dock.
+    app.dock?.hide();
     try {
       await fsPromises.writeFile(
         pendingPickFile,
@@ -144,65 +144,33 @@ void app.whenReady().then(async () => {
     return;
   }
 
-  // Resolve the initial compare session.
-  let initialCompare: InitialCompareSession | null = null;
-
-  if (args?.kind === 'comparePending') {
-    // --compare-pending <right>: read the stored left side and open a compare.
-    try {
-      const raw = await fsPromises.readFile(pendingPickFile, 'utf8');
-      const pick = JSON.parse(raw) as { path: string };
-      // Detect whether both sides are files or folders so the renderer opens
-      // the correct view.  Fall back to folder-compare if stat fails.
-      const leftIsFile = await fsPromises.stat(pick.path).then((s) => s.isFile()).catch(() => false);
-      const rightIsFile = await fsPromises.stat(args.path).then((s) => s.isFile()).catch(() => false);
-      if (leftIsFile && rightIsFile) {
-        initialCompare = { type: 'file', leftPath: pick.path, rightPath: args.path };
-      } else {
-        initialCompare = { type: 'folder', leftRoot: pick.path, rightRoot: args.path, mode: 'quick' };
+  const initialCompare = await resolveLaunchSession(args, {
+    isFile: (path) => fsPromises.stat(path).then((st) => st.isFile(), () => false),
+    readPendingLeft: async () => {
+      try {
+        const pick = JSON.parse(await fsPromises.readFile(pendingPickFile, 'utf8')) as {
+          path?: unknown;
+        };
+        return typeof pick.path === 'string' ? pick.path : null;
+      } catch {
+        return null;
       }
-      await fsPromises.unlink(pendingPickFile).catch(() => undefined);
-      // eslint-disable-next-line no-console
-      console.log(`[awapi] Compare pending: ${pick.path} ↔ ${args.path}`);
-    } catch {
-      // No stored pick — open the app normally without a pre-loaded session.
-      console.warn('[awapi] --compare-pending: no pending pick found, opening normally');
-    }
-  } else if (args?.kind === 'openLeft') {
-    // --left without --right: open app with left side pre-populated, right empty.
-    initialCompare = { type: 'folder', leftRoot: args.path, mode: 'quick' };
-    // eslint-disable-next-line no-console
-    console.log(`[awapi] opening with left side: ${args.path}`);
-  } else if (args?.kind === 'compare') {
-    initialCompare = args.session;
-    // eslint-disable-next-line no-console
-    if (initialCompare.type === 'file') {
-      console.log(
-        `[awapi] launching with file compare: ${initialCompare.leftPath} ↔ ${initialCompare.rightPath}`,
-      );
-    } else if (initialCompare.type === 'merge') {
-      // eslint-disable-next-line no-console
-      console.log(
-        `[awapi] launching with three-way merge: ${initialCompare.leftPath} + ` +
-          `${initialCompare.rightPath} -> ${initialCompare.outputPath}`,
-      );
-      mergeLaunch = {
-        outputPath: initialCompare.outputPath,
-        before: await statStamp(initialCompare.outputPath),
-      };
-    } else {
-      console.log(
-        `[awapi] launching with folder compare: ` +
-          `${initialCompare.leftRoot} ↔ ${initialCompare.rightRoot} (${initialCompare.mode})`,
-      );
-    }
+    },
+    clearPendingLeft: () => fsPromises.unlink(pendingPickFile).catch(() => undefined),
+  });
+  if (initialCompare?.type === 'merge') {
+    mergeLaunch = {
+      outputPath: initialCompare.outputPath,
+      before: await statStamp(initialCompare.outputPath),
+    };
   }
 
   // Auto-register Windows Explorer context menu entries on first launch.
-  // Idempotent: skipped when entries are already present.
+  // Idempotent: skipped when entries are already present, or when the user
+  // removed them in Preferences.
   if (process.platform === 'win32') {
-    shellIntegration.isRegistered().then((already) => {
-      if (!already) {
+    Promise.all([shellIntegration.isRegistered(), shellIntegration.isOptedOut()]).then(([already, optedOut]) => {
+      if (!already && !optedOut) {
         shellIntegration.register(app.getPath('exe')).catch((err: unknown) => {
           console.warn('[awapi] Auto shell-integration registration failed:', err);
         });
@@ -234,6 +202,10 @@ void app.whenReady().then(async () => {
     },
     initialCompare,
     shellIntegration,
+    beforeUpdateInstall: () => {
+      // The renderer already asked about unsaved changes.
+      for (const win of BrowserWindow.getAllWindows()) closeApprovedWindows.add(win);
+    },
   });
   // Register IPC handlers BEFORE any potentially-failing async work so a
   // bad rules.json on disk can never leave handlers un-registered (which

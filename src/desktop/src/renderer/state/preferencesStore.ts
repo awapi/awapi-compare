@@ -16,10 +16,16 @@ export interface Preferences {
    * Preferences dialog at any time).
    */
   confirmOverwriteOnCopy: boolean;
+  /** Delete to the Trash / Recycle Bin instead of permanently. */
+  deleteToTrash: boolean;
+  /** Look for a new version at startup (at most once a day). */
+  checkForUpdates: boolean;
 }
 
 export const DEFAULT_PREFERENCES: Preferences = Object.freeze({
   confirmOverwriteOnCopy: true,
+  deleteToTrash: true,
+  checkForUpdates: true,
 });
 
 export interface PreferencesState extends Preferences {
@@ -58,11 +64,12 @@ export function loadInitialPreferences(
   if (!raw) return merged;
   try {
     const parsed = JSON.parse(raw) as Partial<Preferences>;
+    const pick = (key: keyof Preferences): boolean =>
+      typeof parsed[key] === 'boolean' ? parsed[key] : merged[key];
     return {
-      confirmOverwriteOnCopy:
-        typeof parsed.confirmOverwriteOnCopy === 'boolean'
-          ? parsed.confirmOverwriteOnCopy
-          : merged.confirmOverwriteOnCopy,
+      confirmOverwriteOnCopy: pick('confirmOverwriteOnCopy'),
+      deleteToTrash: pick('deleteToTrash'),
+      checkForUpdates: pick('checkForUpdates'),
     };
   } catch {
     return merged;
@@ -101,7 +108,8 @@ export function createPreferencesStore(opts: CreatePreferencesStoreOptions = {})
 }
 
 function projectPreferences(state: PreferencesState): Preferences {
-  return { confirmOverwriteOnCopy: state.confirmOverwriteOnCopy };
+  const { confirmOverwriteOnCopy, deleteToTrash, checkForUpdates } = state;
+  return { confirmOverwriteOnCopy, deleteToTrash, checkForUpdates };
 }
 
 export type PreferencesStore = ReturnType<typeof createPreferencesStore>;

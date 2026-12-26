@@ -1,21 +1,45 @@
+import { useState } from 'react';
 import type { JSX } from 'react';
+import type { UpdaterCheckResult } from '@awapi/shared';
 
 export interface UpdateCheckDialogProps {
-  /** Whether a newer version is available. */
-  available: boolean;
-  /** The latest version string, e.g. "0.1.7" */
-  version?: string;
-  /** GitHub release URL to open for download. */
-  url?: string;
+  result: UpdaterCheckResult;
   onClose(): void;
+  /**
+   * Quit and install the downloaded update. Resolves without quitting when
+   * the user cancels at an unsaved-changes prompt.
+   */
+  onInstall(): Promise<void>;
 }
 
-export function UpdateCheckDialog(props: UpdateCheckDialogProps): JSX.Element {
-  const { available, version, url, onClose } = props;
+type Phase = 'idle' | 'downloading' | 'downloaded';
 
-  function handleDownload(): void {
-    if (url) void window.awapi?.app?.openExternal?.(url);
-  }
+export function UpdateCheckDialog(props: UpdateCheckDialogProps): JSX.Element {
+  const { result, onClose, onInstall } = props;
+  const { available, version, url, canInstall } = result;
+  const [phase, setPhase] = useState<Phase>('idle');
+  const [error, setError] = useState<string | null>(null);
+
+  const run = async (action: () => Promise<void> | undefined): Promise<boolean> => {
+    setError(null);
+    try {
+      await action();
+      return true;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      return false;
+    }
+  };
+
+  const download = async (): Promise<void> => {
+    setPhase('downloading');
+    const ok = await run(() => window.awapi?.updater.download());
+    setPhase(ok ? 'downloaded' : 'idle');
+  };
+
+  const showInstall = available && canInstall === true && phase !== 'downloaded';
+  // Also the way out when installing in place failed.
+  const showLink = available && url && (canInstall !== true || error !== null);
 
   return (
     <div
@@ -43,27 +67,57 @@ export function UpdateCheckDialog(props: UpdateCheckDialogProps): JSX.Element {
           </button>
         </header>
         <div className="awapi-modal__body">
-          {available ? (
+          {result.error !== undefined ? (
+            <p>Could not check for updates: {result.error}</p>
+          ) : phase === 'downloaded' ? (
+            <p>
+              Version <strong>{version}</strong> is ready. It is installed when you restart or
+              quit the app.
+            </p>
+          ) : available ? (
             <p>
               Version <strong>{version}</strong> is available.
             </p>
           ) : (
             <p>You&rsquo;re up to date.</p>
           )}
+          {error !== null ? (
+            <p role="alert" className="awapi-compare-body__error">
+              {error}
+            </p>
+          ) : null}
         </div>
         <footer className="awapi-modal__footer">
-          {available && url ? (
+          {showLink ? (
+            <button
+              type="button"
+              className={showInstall ? undefined : 'awapi-button--primary'}
+              onClick={() => void window.awapi?.app?.openExternal?.(url)}
+            >
+              Open download page
+            </button>
+          ) : null}
+          {showInstall ? (
             <button
               type="button"
               className="awapi-button--primary"
-              onClick={handleDownload}
-              autoFocus
+              disabled={phase === 'downloading'}
+              onClick={() => void download()}
             >
-              Download
+              {phase === 'downloading' ? 'Downloading…' : 'Download and install'}
             </button>
           ) : null}
-          <button type="button" onClick={onClose} autoFocus={!available}>
-            Close
+          {phase === 'downloaded' ? (
+            <button
+              type="button"
+              className="awapi-button--primary"
+              onClick={() => void run(onInstall)}
+            >
+              Restart now
+            </button>
+          ) : null}
+          <button type="button" onClick={onClose}>
+            {phase === 'downloaded' ? 'Later' : 'Close'}
           </button>
         </footer>
       </div>

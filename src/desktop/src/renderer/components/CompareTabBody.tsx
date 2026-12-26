@@ -23,7 +23,7 @@ import { buildRowMenuItems, isActionEnabled } from '../actions.js';
 import type { RowAction } from '../actions.js';
 import { useHotkeys } from '../useHotkeys.js';
 import { filterPairs, type FolderOnlyFilter } from '../viewFilter.js';
-import { joinPath } from '../paths.js';
+import { joinPath, containingRoot } from '../paths.js';
 import { parentDir } from '../pathUtils.js';
 import { useDropPaths } from '../useDropPaths.js';
 import type { DropSide } from '../useDropPaths.js';
@@ -140,6 +140,7 @@ export function CompareTabBody({
   const globalRules = useRulesStore((s) => s.rules);
 
   const confirmOverwriteOnCopy = usePreferencesStore((s) => s.confirmOverwriteOnCopy);
+  const permanentDelete = !usePreferencesStore((s) => s.deleteToTrash);
   const setConfirmOverwriteOnCopy = usePreferencesStore(
     (s) => s.setConfirmOverwriteOnCopy,
   );
@@ -324,13 +325,14 @@ export function CompareTabBody({
     async (from: string, to: string, overwrite: boolean): Promise<string[]> => {
       if (!window.awapi) return [];
       try {
-        const result = await window.awapi.fs.copy({ from, to, overwrite });
+        const toRoot = containingRoot(to, [leftRoot, rightRoot]);
+        const result = await window.awapi.fs.copy({ from, to, toRoot, overwrite });
         return result.errors.map((e) => e.message);
       } catch (err) {
         return [err instanceof Error ? err.message : String(err)];
       }
     },
-    [],
+    [leftRoot, rightRoot],
   );
 
   const performCopy = useCallback(
@@ -473,7 +475,7 @@ export function CompareTabBody({
     async (paths: string[]) => {
       if (!window.awapi) return;
       try {
-        const result = await window.awapi.fs.rm({ paths });
+        const result = await window.awapi.fs.rm({ paths, permanent: permanentDelete });
         if (result.errors.length > 0) {
           const first = result.errors[0];
           setError(
@@ -487,7 +489,7 @@ export function CompareTabBody({
         setError(err instanceof Error ? err.message : String(err));
       }
     },
-    [runCompare, setError],
+    [runCompare, setError, permanentDelete],
   );
 
   const runSync = useCallback(
@@ -497,10 +499,11 @@ export function CompareTabBody({
         leftRoot,
         rightRoot,
         fs: window.awapi.fs,
+        permanentDelete,
         onProgress,
       });
     },
-    [leftRoot, rightRoot],
+    [leftRoot, rightRoot, permanentDelete],
   );
 
   const requestRename = useCallback(
@@ -970,6 +973,7 @@ export function CompareTabBody({
           otherPath={deletePrompt.otherPath}
           otherSide={deletePrompt.otherSide}
           isDirectory={deletePrompt.isDirectory}
+          permanent={permanentDelete}
           onCancel={() => setDeletePrompt(null)}
           onConfirm={(applyToOther) => {
             const prompt = deletePrompt;
@@ -984,6 +988,7 @@ export function CompareTabBody({
         <FolderSyncDialog
           pairs={pairs}
           selectedPaths={selectedPaths}
+          permanentDelete={permanentDelete}
           onRun={runSync}
           onClose={(didRun) => {
             setSyncOpen(false);

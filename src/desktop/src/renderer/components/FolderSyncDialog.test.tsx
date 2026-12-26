@@ -53,7 +53,7 @@ describe('<FolderSyncDialog />', () => {
     expect(screen.getByText('Delete from right')).toBeInTheDocument();
     const sync = screen.getByRole('button', { name: 'Sync' });
     expect(sync).toBeDisabled();
-    await userEvent.click(screen.getByLabelText(/permanently delete 1 item/i));
+    await userEvent.click(screen.getByLabelText(/move to the trash: 1 item/i));
     expect(sync).toBeEnabled();
     await userEvent.click(sync);
     await waitFor(() => expect(onRun).toHaveBeenCalledTimes(1));

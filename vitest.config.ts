@@ -1,6 +1,9 @@
 import { defineConfig } from 'vitest/config';
 import { resolve } from 'node:path';
 
+const EXCLUDE = ['**/node_modules/**', '**/dist/**', '**/out/**', 'tests/e2e/**'];
+const RENDERER_TESTS = 'src/desktop/src/renderer/**/*.test.{ts,tsx}';
+
 export default defineConfig({
   resolve: {
     alias: [
@@ -12,7 +15,7 @@ export default defineConfig({
       {
         find: /^monaco-editor(\/.*)?(\?worker)?$/,
         replacement: resolve(
-          __dirname,
+          import.meta.dirname,
           'src/desktop/src/renderer/test-stubs/monaco-editor.ts',
         ),
       },
@@ -20,13 +23,28 @@ export default defineConfig({
   },
   test: {
     globals: true,
-    environment: 'node',
-    environmentMatchGlobs: [
-      ['src/desktop/src/renderer/**/*.test.{ts,tsx}', 'jsdom'],
-    ],
     setupFiles: ['./src/desktop/src/renderer/test-setup.ts'],
-    include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
-    exclude: ['**/node_modules/**', '**/dist/**', '**/out/**', 'tests/e2e/**'],
+    // Renderer tests need a DOM; everything else runs in plain Node.
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'node',
+          environment: 'node',
+          include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
+          exclude: [...EXCLUDE, RENDERER_TESTS],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'renderer',
+          environment: 'jsdom',
+          include: [RENDERER_TESTS],
+          exclude: EXCLUDE,
+        },
+      },
+    ],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'lcov', 'html'],

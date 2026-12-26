@@ -70,3 +70,25 @@ jobs:
 
       - name: Build
         run: pnpm build
+
+      # Linux already ran the tests with coverage in the job above.
+      - name: Unit tests
+        if: runner.os != 'Linux'
+        run: pnpm exec vitest run
+
+  shellex:
+    name: Explorer extension (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc, aarch64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src/shellex
+
+      - name: Compile (x64 + arm64)
+        run: cargo build --manifest-path src/shellex/Cargo.toml --target x86_64-pc-windows-msvc --target aarch64-pc-windows-msvc --release

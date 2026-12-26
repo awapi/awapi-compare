@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { IpcChannel } from '@awapi/shared';
 
-import { createServices, registerIpcHandlers } from './index.js';
+import { createServices, registerIpcHandlers, type Services } from './index.js';
+import { UpdaterService } from './updaterService.js';
 
 interface Handler {
   (event: unknown, ...args: unknown[]): unknown;
@@ -28,11 +29,22 @@ function fakeIpcMain() {
   };
 }
 
+function fakeServices(): Services {
+  return createServices({
+    updater: new UpdaterService({
+      currentVersion: '1.0.0',
+      fetch: () => Promise.resolve(Response.json({ tag_name: 'v1.0.0' })),
+      canInstall: false,
+      loadAutoUpdater: () => Promise.reject(new Error('unused')),
+    }),
+  });
+}
+
 describe('registerIpcHandlers', () => {
   it('wires every renderer-invoked IPC channel exactly once', () => {
     const mockIpc = fakeIpcMain();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    registerIpcHandlers(mockIpc as any, createServices());
+    registerIpcHandlers(mockIpc as any, fakeServices());
 
     const expected = Object.values(IpcChannel).filter(
       (c) =>
@@ -51,17 +63,17 @@ describe('registerIpcHandlers', () => {
   it('translates NotImplementedError into an E_NOT_IMPLEMENTED IPC error', async () => {
     const mockIpc = fakeIpcMain();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    registerIpcHandlers(mockIpc as any, createServices());
+    registerIpcHandlers(mockIpc as any, fakeServices());
 
     await expect(
-      mockIpc.invoke(IpcChannel.UpdaterDownload),
-    ).rejects.toMatchObject({ code: 'E_NOT_IMPLEMENTED', phase: 'Phase 9' });
+      mockIpc.invoke(IpcChannel.SftpConnect, {}),
+    ).rejects.toMatchObject({ code: 'E_NOT_IMPLEMENTED' });
   });
 
   it('returns skeleton values for handlers that are already functional', async () => {
     const mockIpc = fakeIpcMain();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    registerIpcHandlers(mockIpc as any, createServices());
+    registerIpcHandlers(mockIpc as any, fakeServices());
 
     await expect(mockIpc.invoke(IpcChannel.UpdaterCheck)).resolves.toEqual({ available: false });
     await expect(mockIpc.invoke(IpcChannel.RulesGet)).resolves.toEqual([]);

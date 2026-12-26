@@ -88,6 +88,8 @@ type Direction = 'left-to-right' | 'right-to-left';
 
 const REASON_TYPE_MISMATCH = 'File on one side, folder on the other';
 const REASON_UNKNOWN_NEWER = 'Differs but neither side is newer';
+const REASON_CASE_ONLY = 'Names differ only in upper/lower case; rename one side first';
+const REASON_SYMLINK = 'Symbolic links are not copied';
 
 function sourceOf(mode: FolderSyncMode): Direction | null {
   switch (mode) {
@@ -118,11 +120,19 @@ function deleteOp(side: 'left' | 'right'): FolderSyncOp {
  * Folder entries that are copied or deleted as a whole absorb the operations
  * of their descendants, because the underlying copy/remove is recursive.
  * `identical`, `excluded` and `error` pairs never produce an operation.
+ *
+ * Nothing below a conflicting entry is touched either. When `pairs` is only a
+ * selection, pass the full scan as `allPairs` so conflicts outside the
+ * selection still protect what is inside them.
  */
 export function planFolderSync(
   pairs: readonly ComparedPair[],
   mode: FolderSyncMode,
+  allPairs: readonly ComparedPair[] = pairs,
 ): FolderSyncPlan {
+  const caseOnly = findCaseOnlyPaths(allPairs);
+  const blocked = findMismatchedPaths(allPairs);
+  for (const path of caseOnly) blocked.add(path);
   const mirror = mode === 'mirror-left-to-right' || mode === 'mirror-right-to-left';
   const source = sourceOf(mode);
   const raw: FolderSyncItem[] = [];
@@ -130,6 +140,22 @@ export function planFolderSync(
 
   for (const pair of pairs) {
     const { left, right, relPath } = pair;
+    if (hasBlockedAncestor(relPath, blocked)) continue;
+    if (caseOnly.has(relPath)) {
+      conflicts.push({ relPath, reason: REASON_CASE_ONLY });
+      continue;
+    }
+    const copy = (direction: Direction, overwrite: boolean): void => {
+      // The two sides can be spelled differently (ignore case / extension),
+      // so the path has to come from the side being read.
+      const entry = direction === 'left-to-right' ? left : right;
+      if (!entry) return;
+      if (entry.type === 'symlink') {
+        conflicts.push({ relPath, reason: REASON_SYMLINK });
+        return;
+      }
+      raw.push({ relPath: entry.relPath, op: copyOp(direction), entryType: entry.type, overwrite });
+    };
     switch (pair.status) {
       case 'left-only': {
         if (!left) break;
@@ -138,7 +164,7 @@ export function planFolderSync(
             raw.push({ relPath, op: deleteOp('left'), entryType: left.type, overwrite: false });
           }
         } else {
-          raw.push({ relPath, op: copyOp('left-to-right'), entryType: left.type, overwrite: false });
+          copy('left-to-right', false);
         }
         break;
       }
@@ -149,7 +175,7 @@ export function planFolderSync(
             raw.push({ relPath, op: deleteOp('right'), entryType: right.type, overwrite: false });
           }
         } else {
-          raw.push({ relPath, op: copyOp('right-to-left'), entryType: right.type, overwrite: false });
+          copy('right-to-left', false);
         }
         break;
       }
@@ -169,11 +195,11 @@ export function planFolderSync(
               : null;
         if (mirror) {
           // Whatever the timestamps say, the destination must match the source.
-          raw.push({ relPath, op: copyOp(source as Direction), entryType: left.type, overwrite: true });
+          copy(source as Direction, true);
         } else if (newer === null) {
           conflicts.push({ relPath, reason: REASON_UNKNOWN_NEWER });
         } else if (source === null || source === newer) {
-          raw.push({ relPath, op: copyOp(newer), entryType: left.type, overwrite: true });
+          copy(newer, true);
         }
         // `update-*` with a newer destination: leave it alone.
         break;
@@ -191,6 +217,50 @@ export function planFolderSync(
   conflicts.sort((a, b) => compareRelPath(a.relPath, b.relPath));
 
   return { mode, items, conflicts, summary: summarizeItems(items, conflicts.length) };
+}
+
+/** Paths that are a different kind of entry (file, folder, link) on each side. */
+function findMismatchedPaths(pairs: readonly ComparedPair[]): Set<string> {
+  const out = new Set<string>();
+  for (const { left, right } of pairs) {
+    if (left && right && left.type !== right.type) {
+      out.add(left.relPath);
+      out.add(right.relPath);
+    }
+  }
+  return out;
+}
+
+/**
+ * One-sided entries whose counterpart exists under a different upper/lower
+ * case spelling. On macOS and Windows both spellings are the same file, so
+ * copying one and deleting the other would lose it.
+ */
+function findCaseOnlyPaths(pairs: readonly ComparedPair[]): Set<string> {
+  const fold = (p: string): string => p.normalize('NFC').toLowerCase();
+  const leftOnly = new Map<string, string[]>();
+  for (const { left, right } of pairs) {
+    if (!left || right) continue;
+    const key = fold(left.relPath);
+    leftOnly.set(key, [...(leftOnly.get(key) ?? []), left.relPath]);
+  }
+  const out = new Set<string>();
+  for (const { left, right } of pairs) {
+    if (!right || left) continue;
+    const matches = leftOnly.get(fold(right.relPath));
+    if (!matches) continue;
+    out.add(right.relPath);
+    for (const m of matches) out.add(m);
+  }
+  return out;
+}
+
+function hasBlockedAncestor(relPath: string, blocked: ReadonlySet<string>): boolean {
+  if (blocked.size === 0) return false;
+  for (let i = relPath.lastIndexOf('/'); i > 0; i = relPath.lastIndexOf('/', i - 1)) {
+    if (blocked.has(relPath.slice(0, i))) return true;
+  }
+  return false;
 }
 
 function compareRelPath(a: string, b: string): number {

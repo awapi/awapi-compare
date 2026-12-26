@@ -81,6 +81,21 @@ Rules are evaluated **in order**, top to bottom:
 3. Disabled rules are skipped entirely and do not flip the engine into
    whitelist mode.
 
+## Excluded folders are not read
+
+A folder is skipped entirely, contents included, when an `exclude` rule
+
+- has scope `'folder'` and matches the folder, or
+- is a path pattern ending in `/**` whose first part matches the folder
+  (`**/node_modules/**`).
+
+Rules with a `size` or `mtime` predicate or a `!` pattern don't do this, and
+neither does a rule followed by any `include` rule, because something inside
+could still be kept.
+
+If the rules hide an entry on one side only (possible with `size` and
+`mtime`), the pair stays visible so it isn't mistaken for a missing file.
+
 ## Simple vs Advanced views
 
 The Rules editor has two tabs over the same underlying engine:

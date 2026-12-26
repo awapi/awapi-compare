@@ -29,6 +29,8 @@ export interface FolderSyncDialogProps {
   pairs: readonly ComparedPair[];
   /** Rows selected in the folder table; enables the "selected rows only" scope. */
   selectedPaths: ReadonlySet<string>;
+  /** Deletes are final instead of going to the Trash / Recycle Bin. */
+  permanentDelete?: boolean;
   initialMode?: FolderSyncMode;
   /** Execute the previewed plan. Resolves once every item has been attempted. */
   onRun(plan: FolderSyncPlan, onProgress: (done: number, total: number) => void): Promise<FolderSyncResult>;
@@ -44,7 +46,7 @@ function describeItem(item: FolderSyncItem): string {
 }
 
 export function FolderSyncDialog(props: FolderSyncDialogProps): JSX.Element {
-  const { pairs, selectedPaths, initialMode = 'update-left-to-right', onRun, onClose } = props;
+  const { pairs, selectedPaths, initialMode = 'update-left-to-right', permanentDelete = false, onRun, onClose } = props;
   const modeId = useId();
   const [mode, setMode] = useState<FolderSyncMode>(initialMode);
   const [selectedOnly, setSelectedOnly] = useState(false);
@@ -56,7 +58,8 @@ export function FolderSyncDialog(props: FolderSyncDialogProps): JSX.Element {
   const canScope = selectedPaths.size > 0;
   const scoped = selectedOnly && canScope;
   const plan = useMemo(
-    () => planFolderSync(scoped ? filterPairs(pairs, 'selected', selectedPaths) : pairs, mode),
+    () =>
+      planFolderSync(scoped ? filterPairs(pairs, 'selected', selectedPaths) : pairs, mode, pairs),
     [pairs, scoped, selectedPaths, mode],
   );
   const deletes = countFolderSyncDeletes(plan);
@@ -213,8 +216,9 @@ export function FolderSyncDialog(props: FolderSyncDialogProps): JSX.Element {
                     disabled={busy}
                     onChange={(e) => setConfirmedDeletes(e.currentTarget.checked)}
                   />
-                  Permanently delete {deletes} item{deletes === 1 ? '' : 's'} (folders include
-                  their contents). This cannot be undone.
+                  {permanentDelete ? 'Permanently delete' : 'Move to the Trash:'} {deletes} item
+                  {deletes === 1 ? '' : 's'} (folders include their contents).
+                  {permanentDelete ? ' This cannot be undone.' : ''}
                 </label>
               ) : null}
             </>

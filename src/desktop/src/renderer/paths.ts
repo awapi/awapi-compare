@@ -28,3 +28,11 @@ export function extname(path: string): string {
   const dot = base.lastIndexOf('.');
   return dot <= 0 ? '' : base.slice(dot);
 }
+
+/** The deepest of `roots` that contains `path`, or `undefined`. */
+export function containingRoot(path: string, roots: readonly string[]): string | undefined {
+  return roots
+    .map((r) => r.replace(/[\\/]+$/, ''))
+    .filter((r) => r !== '' && (path.startsWith(`${r}/`) || path.startsWith(`${r}\\`)))
+    .sort((a, b) => b.length - a.length)[0];
+}

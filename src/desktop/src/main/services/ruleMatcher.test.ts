@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { FsEntry, Rule } from '@awapi/shared';
 
-import { compileRules, evaluate, evaluateAll } from './ruleMatcher.js';
+import { compileRules, evaluate, evaluateAll, excludesWholeFolder } from './ruleMatcher.js';
 
 let nextId = 0;
 function rule(partial: Partial<Rule>): Rule {
@@ -274,5 +274,28 @@ describe('ruleMatcher — scope (Phase 6.1)', () => {
     ];
     const c = compileRules(rules);
     expect(evaluate(c, entry('link', { type: 'symlink' }))).toBe('excluded');
+  });
+});
+
+describe('excludesWholeFolder', () => {
+  const skips = (relPath: string, ...rules: Array<Partial<Rule>>): boolean =>
+    excludesWholeFolder(
+      compileRules(rules.map((r, i) => ({ id: String(i), kind: 'exclude', pattern: '**', enabled: true, ...r }))),
+      { relPath, name: relPath.split('/').pop() ?? '' },
+    );
+
+  it('skips folders excluded by name or by a covering path pattern', () => {
+    expect(skips('a/node_modules', { pattern: 'node_modules', target: 'name', scope: 'folder' })).toBe(true);
+    expect(skips('a/node_modules', { pattern: '**/node_modules/**' })).toBe(true);
+    expect(skips('src', { pattern: '**/node_modules/**' })).toBe(false);
+  });
+
+  it('reads the folder whenever something inside could still be kept', () => {
+    expect(skips('src', { pattern: 'src/?/**' })).toBe(false);
+    expect(skips('src', { pattern: 'src/!(keep)/**' })).toBe(false);
+    expect(skips('src', { pattern: '!keep', target: 'name', scope: 'folder' })).toBe(false);
+    expect(skips('src', { pattern: 'src/**', size: { gt: 1 } })).toBe(false);
+    expect(skips('src', { pattern: 'src/**' }, { kind: 'include', pattern: 'src/a.ts' })).toBe(false);
+    expect(skips('src', { pattern: 'src/**', scope: 'file' })).toBe(false);
   });
 });

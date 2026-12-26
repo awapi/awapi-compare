@@ -4,8 +4,9 @@
 
 ## Installation
 
-- macOS: download the `.dmg`, drag to Applications. First launch will
-  show a Gatekeeper warning until v1.x is signed.
+- macOS: download the `.dmg`, drag to Applications. macOS blocks the first
+  launch because the app is not notarized: open it once, then click **System
+  Settings → Privacy & Security → Open Anyway**.
 - Windows: run the `.exe` installer (NSIS).
 - Linux: use the `.AppImage` (make executable) or the `.deb` package.
 
@@ -43,12 +44,28 @@ first compare tab. This is useful for shell aliases, editor
 integrations, and scripted workflows.
 
 ```sh
-awapi-compare --type folder --left <leftPath> --right <rightPath> [--mode quick|thorough|binary]
+awapi-compare --left <leftPath> --right <rightPath> [--mode quick|thorough|binary]
+awapi-compare <leftPath> <rightPath>
 ```
+
+`awapi-compare` stands for the app's own executable:
+
+| OS      | Path                                                              |
+| ------- | ----------------------------------------------------------------- |
+| macOS   | `/Applications/AwapiCompare.app/Contents/MacOS/AwapiCompare`      |
+| Windows | `AwapiCompare.exe` in the folder you installed it to              |
+| Linux   | `awapicompare` (`.deb`), or the `.AppImage` file                  |
+
+Working from a clone, `pnpm --filter @awapi/cli build` also gives you a small
+launcher, `src/cli/dist/index.js`. It finds the installed app (or uses
+`AWAPI_APP`), waits for it and passes on its exit code.
+
+Two files open as a file compare and two folders as a folder compare. A
+single path becomes the left side.
 
 | Flag       | Required | Default  | Description                                                  |
 | ---------- | -------- | -------- | ------------------------------------------------------------ |
-| `--type`   | no       | `folder` | Compare type. Only `folder` is supported today.              |
+| `--type`   | no       | —        | `folder` or `file`. Detected from the paths, so rarely needed. |
 | `--left`   | yes\*    | —        | Left-hand path. Relative paths resolve against `cwd`.        |
 | `--right`  | yes\*    | —        | Right-hand path. Relative paths resolve against `cwd`.       |
 | `--mode`   | no       | `quick`  | Compare algorithm: `quick`, `thorough`, or `binary`.         |
@@ -115,6 +132,23 @@ CLI flags take precedence over env vars when both are set.
 just dev ./samples/left ./samples/right            # quick mode
 just dev ./samples/left ./samples/right thorough   # quick | thorough | binary
 ```
+
+## Finder and Explorer menus
+
+**macOS.** Open **Preferences → Finder** and click **Add to Finder menu**.
+Then right-click files or folders and look under **Quick Actions** (or
+**Services**):
+
+- **AwapiCompare - Select Left Side** remembers the item.
+- **AwapiCompare - Compare** compares the item with the remembered one, or
+  two selected items with each other.
+
+If they don't appear, enable them in **System Settings → Keyboard → Keyboard
+Shortcuts → Services → Files and Folders**. If you move the app, add them
+again.
+
+**Windows.** The entries are added on install. Remove or re-add them in
+**Preferences → Explorer**. **Send to → AwapiCompare** takes one or two items.
 
 ## Folder table: sorting and view filters
 
@@ -252,6 +286,9 @@ to the other:
   the left-hand file/folder. Keyboard: `Alt+→`.
 - **Copy ← Left** — the inverse. Keyboard: `Alt+←`.
 
+Copies keep the original's modified time. AwapiCompare never copies through a
+symbolic link on the destination side; it reports an error instead.
+
 When the destination already has a file at the same relative path,
 AwapiCompare prompts before overwriting and offers a **Don't ask
 again** checkbox. Tick it to skip the prompt for the rest of the
@@ -290,7 +327,11 @@ contents of selected folders).
 
 - Pairs that cannot be resolved automatically — same-age files with
   different content in update/two-way modes, or a file opposite a
-  folder — are listed as **conflicts** and skipped.
+  folder — are listed as **conflicts** and skipped, together with everything
+  below them. So are names that differ only in upper/lower case, and
+  symbolic links.
+- Entries whose counterpart could not be read (for example, no permission or
+  a disconnected drive) are shown as errors and never copied or deleted.
 - Modes that delete require ticking an explicit confirmation. Folder
   operations apply to the whole folder, including entries hidden by
   rules.
@@ -305,10 +346,11 @@ Right-click any row in the folder-compare view to access:
   sides exist at the same relative path they are renamed together
   (the new name is applied to each side's parent directory).
   Keyboard: `F2`.
-- **Delete** — permanently remove the selected entry. A confirmation
+- **Delete** — move the selected entry to the Trash / Recycle Bin (or delete
+  it permanently, see [Preferences](#preferences)). A confirmation
   dialog lists the absolute path(s) that will be deleted; folders
-  are removed recursively. When both sides exist they are both
-  deleted. Keyboard: `Del`.
+  include their contents. When both sides exist, a checkbox also deletes the
+  other side. Keyboard: `Del`.
 
 Both actions surface filesystem errors (e.g. permission denied,
 destination already exists) inline at the bottom of the compare tab
@@ -355,3 +397,8 @@ machine.
 - **Confirm before overwriting an existing file when copying between
   sides** — when on (default), Copy → Right / Copy ← Left ask before
   replacing destination files. When off, copies proceed silently.
+- **Move deleted items to the Trash / Recycle Bin** — on by default. Turn it
+  off for network drives without a Trash; deletes are then permanent.
+- **Check for a new version at startup** — on by default, at most once a day.
+  Windows and AppImage builds can install the update; macOS and `.deb` open
+  the download page.
