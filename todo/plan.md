@@ -1,9 +1,7 @@
-# Feature Gap Analysis
+# Plan — Feature Gaps
 
-> Snapshot of what AwapiCompare has and what is still missing on the
-> roadmap. Each gap is a checkbox so it can be promoted into
-> `todo/plan.md` (or ticked here) per the rules in [`todo/README.md`](./todo/README.md).
-> Tick a box only when the change is merged to `main`.
+> What AwapiCompare has and what is still missing on the roadmap. Each gap is
+> a checkbox; see [`todo/README.md`](./README.md) for the rules.
 
 ## What we already have
 
@@ -24,7 +22,7 @@
 ### High priority
 
 - [x] **1. Three-way merge.** See
-      [`docs/user-guide.md`](./docs/user-guide.md#three-way-merge).
+      [`docs/user-guide.md`](../docs/user-guide.md#three-way-merge).
   - Merge tab (**File → New Three-Way Merge**) with read-only left / base /
     right panes and an editable result; diff3 auto-merge, conflicts shown as
     marker blocks and highlighted in every pane.
@@ -38,7 +36,7 @@
     and a documented `--type` story (Chromium reserves `--type` on the raw
     Electron command line).
 - [x] **2. Folder sync and merge.** See
-      [`docs/user-guide.md`](./docs/user-guide.md#syncing-folders).
+      [`docs/user-guide.md`](../docs/user-guide.md#syncing-folders).
   - **Sync** toolbar button opens a dialog with mirror (either direction),
     update (either direction) and two-way modes.
   - Live preview / dry run of every copy and delete, with conflicts listed and
@@ -49,7 +47,7 @@
     sync-progress cancel button, honouring rules for entries inside copied or
     deleted folders, conflict resolution choices, headless sync from the CLI.
 - [x] **3. Text-compare controls.** See
-      [`docs/user-guide.md`](./docs/user-guide.md#text-compare-controls).
+      [`docs/user-guide.md`](../docs/user-guide.md#text-compare-controls).
   - Ignore whitespace, case and regex-defined "unimportant" text (differences
     are dimmed and skipped, decided per changed block).
   - Next/previous difference (`F7` / `Shift+F7`) and a difference counter.
@@ -63,7 +61,7 @@
     changed block; BOM-less UTF-16 detection; gutter arrows in both
     directions (Monaco only offers "revert to left").
 - [x] **4. Folder-table basics.** See
-      [`docs/user-guide.md`](./docs/user-guide.md#folder-table-sorting-and-view-filters).
+      [`docs/user-guide.md`](../docs/user-guide.md#folder-table-sorting-and-view-filters).
   - Click-to-sort columns (name, size, modified on each side, status).
   - "Newer" indicator on the Modified cell.
   - Different / Newer / Orphans / Selected-only filters alongside
@@ -94,7 +92,7 @@
       undo for file operations, and no backup-on-overwrite.
 - [ ] **13. CLI gaps.** `src/cli` takes a `--rules` flag that the desktop launch
       flags don't document. The desktop parser accepts `--type file`, but
-      [`docs/user-guide.md`](./docs/user-guide.md#command-line--launch-flags)
+      [`docs/user-guide.md`](../docs/user-guide.md#command-line--launch-flags)
       still says only `folder` is supported, and there is no way to launch a
       merge from the command line (a `git difftool` / `git mergetool` blocker).
 
@@ -109,12 +107,3 @@
       rename handling.
 - [ ] Scripting and automation, such as a batch script DSL or a
       headless sync from the CLI.
-
-## Notes
-
-- Quickest wins: wire the Stop button and add column sorting plus more filters
-  to the folder table.
-- Biggest differentiators to plan: three-way merge, folder sync, and the SFTP
-  service.
-- `todo/plan.md` is referenced as the source of truth but does not exist yet;
-  once it does, promote the items above into it.
