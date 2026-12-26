@@ -42,6 +42,8 @@ interface CompiledRule {
     size?: number;
     mtimeMs?: number;
   }) => boolean;
+  /** For `<folder>/**` path patterns: matches the folders `<folder>` stands for. */
+  matchesContents?: (relPath: string) => boolean;
 }
 
 function compile(rule: Rule): CompiledRule {
@@ -50,9 +52,13 @@ function compile(rule: Rule): CompiledRule {
   // express case-insensitive matches with character classes if needed.
   const matcher = picomatch(rule.pattern, { dot: true, nocase: false });
   const target = rule.target ?? 'path';
+  const coversContents = target === 'path' && rule.pattern.endsWith('/**');
   return {
     rule,
     scope: rule.scope ?? 'any',
+    ...(coversContents
+      ? { matchesContents: picomatch(rule.pattern.slice(0, -3), { dot: true, nocase: false }) }
+      : {}),
     test: (entry) => {
       const subject = target === 'name' ? entry.name : entry.relPath;
       if (!matcher(subject)) return false;
@@ -141,6 +147,26 @@ export function evaluate(
     kept = c.rule.kind === 'include';
   }
   return kept ? 'kept' : 'excluded';
+}
+
+/**
+ * True when nothing inside `dir` can be kept, so the scanner may skip reading
+ * it. That holds when an exclude rule without size / mtime predicates either
+ * excludes the folder itself (`scope: 'folder'`) or covers everything below it
+ * (`node_modules/**`), and no later include rule could bring a child back.
+ */
+export function excludesWholeFolder(
+  compiled: CompiledRule[],
+  dir: { relPath: string; name: string },
+): boolean {
+  for (let i = compiled.length - 1; i >= 0; i--) {
+    const { rule, scope, test, matchesContents } = compiled[i] as CompiledRule;
+    if (rule.kind === 'include') return false;
+    if (rule.size || rule.mtime || rule.pattern.startsWith('!')) continue;
+    if (scope === 'folder' && test(dir)) return true;
+    if (scope === 'any' && matchesContents?.(dir.relPath)) return true;
+  }
+  return false;
 }
 
 /**

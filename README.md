@@ -16,9 +16,10 @@ A cross-platform (Windows, macOS, Linux) file and folder comparison tool by
 - Include/exclude rules with wildcards (`*`, `**`, `?`, negation)
 - Inline text editing and save
 - Session save/load
-- CLI / launch flags: `awapi-compare --type folder --left <a> --right <b> [--mode quick|thorough|binary]`
+- Finder and Explorer right-click menus
+- CLI / launch flags: `awapi-compare --left <a> --right <b> [--mode quick|thorough|binary]`
   (see [`docs/user-guide.md`](docs/user-guide.md#command-line--launch-flags))
-- Auto-updates via `electron-updater`
+- Update checks, with in-app install on Windows and AppImage
 - Free and open source (Apache 2.0)
 
 ## Installation
@@ -27,17 +28,19 @@ A cross-platform (Windows, macOS, Linux) file and folder comparison tool by
 
 1. Download the latest `.dmg` from the [Releases](https://github.com/awapi/awapi-compare/releases) page.
 2. Open the `.dmg` and drag **AwapiCompare** into your `/Applications` folder.
-3. Because the app is currently **not code-signed**, macOS Gatekeeper will warn on first launch. Right-click (or Control-click) **AwapiCompare.app** → **Open** → **Open** to bypass the warning.
+3. Because the app is **not notarized by Apple**, macOS blocks the first launch. Open it once, dismiss the message, then go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. (On macOS 14 and earlier you can also right-click the app → **Open**.)
    If that doesn't work, run this once in Terminal:
    ```bash
    xattr -cr "/Applications/AwapiCompare.app"
    ```
 4. Launch AwapiCompare normally from Launchpad or Spotlight.
+5. Optional: **Preferences → Finder** adds AwapiCompare to Finder's right-click menu.
 
 ### Windows
 
-1. Download the latest `.exe` or `.msi` installer from the [Releases](https://github.com/awapi/awapi-compare/releases) page.
-2. Run the installer and follow the on-screen steps.
+1. Download the latest `.exe` installer from the [Releases](https://github.com/awapi/awapi-compare/releases) page.
+2. Run the installer. If SmartScreen warns about an unknown publisher, click **More info → Run anyway**.
+3. AwapiCompare is added to Explorer's right-click menu; you can remove it in **Preferences → Explorer**.
 
 ### Linux
 
@@ -66,7 +69,7 @@ See:
 
 - [`docs/`](docs/) — end-user + developer documentation
 - [`docs/contributing.md`](docs/contributing.md) — contributor workflow
-- [`.github/copilot-instructions.md`](.github/copilot-instructions.md) —
+- [`AGENTS.md`](AGENTS.md) —
   rules for automated agents
 
 ## License

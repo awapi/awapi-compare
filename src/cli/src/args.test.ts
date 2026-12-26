@@ -2,36 +2,32 @@ import { describe, expect, it } from 'vitest';
 import { parseCliArgs } from './args.js';
 
 describe('parseCliArgs', () => {
-  it('parses two positional paths with defaults', () => {
-    const r = parseCliArgs(['./a', './b']);
-    expect(r).toEqual({ left: './a', right: './b', mode: 'quick', rulesFile: undefined });
+  it('parses two positional paths', () => {
+    expect(parseCliArgs(['./a', './b'])).toEqual({ left: './a', right: './b' });
   });
 
-  it('accepts --mode thorough', () => {
+  it('accepts --mode in every spelling', () => {
     expect(parseCliArgs(['--mode', 'thorough', 'a', 'b']).mode).toBe('thorough');
     expect(parseCliArgs(['a', 'b', '--mode=binary']).mode).toBe('binary');
+    expect(parseCliArgs(['a', 'b', '-m', 'quick']).mode).toBe('quick');
   });
 
-  it('accepts --rules file', () => {
-    expect(parseCliArgs(['a', 'b', '--rules', 'r.json']).rulesFile).toBe('r.json');
-    expect(parseCliArgs(['--rules=r.json', 'a', 'b']).rulesFile).toBe('r.json');
+  it('parses a three-way merge as git passes it', () => {
+    expect(
+      parseCliArgs(['--base', 'b', '--left', 'l', '--right=r', '--output', 'm']),
+    ).toEqual({ base: 'b', left: 'l', right: 'r', output: 'm' });
   });
 
-  it('rejects unknown options', () => {
+  it('rejects unknown options, bad modes and missing values', () => {
     expect(() => parseCliArgs(['a', 'b', '--nope'])).toThrow(/Unknown option/);
+    expect(() => parseCliArgs(['a', 'b', '--mode=fuzzy'])).toThrow(/--mode must be/);
+    expect(() => parseCliArgs(['a', 'b', '--mode'])).toThrow(/requires a value/);
+    expect(() => parseCliArgs(['a', 'b', '--base', 'c'])).toThrow(/requires --output/);
   });
 
-  it('rejects invalid --mode value', () => {
-    expect(() => parseCliArgs(['a', 'b', '--mode', 'fuzzy'])).toThrow(/--mode/);
-    expect(() => parseCliArgs(['a', 'b', '--mode=fuzzy'])).toThrow(/--mode/);
-  });
-
-  it('requires exactly two positional args', () => {
-    expect(() => parseCliArgs(['only-one'])).toThrow(/two positional/);
-    expect(() => parseCliArgs(['a', 'b', 'c'])).toThrow(/two positional/);
-  });
-
-  it('requires a value for --rules', () => {
-    expect(() => parseCliArgs(['a', 'b', '--rules'])).toThrow(/--rules/);
+  it('requires exactly two paths', () => {
+    for (const argv of [[], ['a'], ['a', 'b', 'c'], ['--right', 'b']]) {
+      expect(() => parseCliArgs(argv)).toThrow(/two paths/);
+    }
   });
 });

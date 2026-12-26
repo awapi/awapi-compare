@@ -78,6 +78,43 @@ fmt:
 typecheck:
     pnpm typecheck
 
+# ---- agent skills -------------------------------------------------------
+
+# Sync AI agent skills. `.agents/skills/` holds the real files; Claude Code
+# reads `.claude/skills/`, which contains only symlinks to them. Skills created
+# in a tool-specific folder are moved to `.agents/skills/` first.
+sync-skills:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    shopt -s nullglob
+    mkdir -p .agents/skills .claude/skills
+    for dir in .claude/skills/*/ .github/skills/*/; do
+        dir="${dir%/}"
+        [[ -L "$dir" ]] && continue
+        name="$(basename "$dir")"
+        if [[ -e ".agents/skills/$name" ]]; then
+            echo "Conflict: $dir and .agents/skills/$name both exist. Merge them by hand." >&2
+            exit 1
+        fi
+        mv "$dir" ".agents/skills/$name"
+        echo "moved   $dir -> .agents/skills/$name"
+    done
+    for link in .claude/skills/*; do
+        if [[ -L "$link" && ! -e "$link" ]]; then
+            rm "$link"
+            echo "removed $link (skill no longer exists)"
+        fi
+    done
+    for dir in .agents/skills/*/; do
+        name="$(basename "$dir")"
+        [[ -f "$dir/SKILL.md" ]] || { echo "Missing $dir""SKILL.md" >&2; exit 1; }
+        if [[ ! -e ".claude/skills/$name" ]]; then
+            ln -s "../../.agents/skills/$name" ".claude/skills/$name"
+            echo "linked  .claude/skills/$name"
+        fi
+    done
+    echo "Skills in sync."
+
 # ---- tests --------------------------------------------------------------
 
 # Unit + integration tests with coverage.

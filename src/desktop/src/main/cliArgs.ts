@@ -13,8 +13,9 @@ import type { CompareMode, InitialCompareSession } from '@awapi/shared';
  *   awapi-compare --type folder --left ./a --right ./b [--mode quick|thorough|binary]
  *   awapi-compare [--base ./base] --left ./ours --right ./theirs --output ./merged   # three-way merge
  *                 (`--type merge` is accepted too; --output alone selects a merge)
- *   awapi-compare --register-shell           # register Windows Explorer context menu
- *   awapi-compare --unregister-shell         # remove Windows Explorer context menu
+ *   awapi-compare <left> [<right>]           # bare paths, e.g. from "Send to"
+ *   awapi-compare --register-shell           # add the Explorer / Finder menu entries
+ *   awapi-compare --unregister-shell         # remove the Explorer / Finder menu entries
  *
  * Environment variables (handy for `just dev`):
  *
@@ -216,6 +217,11 @@ export function parseDesktopArgs(
         mode: mode ?? 'quick',
       },
     };
+  }
+
+  // One bare path (e.g. "Send to" with a single item): use it as the left side.
+  if (positionalPaths.length === 1 && left === undefined && right === undefined) {
+    return { kind: 'openLeft', path: abs(positionalPaths[0] as string) };
   }
 
   if (left === undefined && right === undefined) return null;

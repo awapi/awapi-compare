@@ -27,10 +27,10 @@ describe('runFolderSync', () => {
     const fs = makeFs();
     const onProgress = vi.fn();
     const result = await runFolderSync(plan, { leftRoot: '/L', rightRoot: '/R', fs, onProgress });
-    expect(fs.copy).toHaveBeenNthCalledWith(1, { from: '/L/a.txt', to: '/R/a.txt', overwrite: false });
-    expect(fs.copy).toHaveBeenNthCalledWith(2, { from: '/R/b.txt', to: '/L/b.txt', overwrite: true });
-    expect(fs.rm).toHaveBeenNthCalledWith(1, { paths: ['/R/c.txt'] });
-    expect(fs.rm).toHaveBeenNthCalledWith(2, { paths: ['/L/d.txt'] });
+    expect(fs.copy).toHaveBeenNthCalledWith(1, { from: '/L/a.txt', to: '/R/a.txt', toRoot: '/R', overwrite: false });
+    expect(fs.copy).toHaveBeenNthCalledWith(2, { from: '/R/b.txt', to: '/L/b.txt', toRoot: '/L', overwrite: true });
+    expect(fs.rm).toHaveBeenNthCalledWith(1, { paths: ['/R/c.txt'], permanent: false });
+    expect(fs.rm).toHaveBeenNthCalledWith(2, { paths: ['/L/d.txt'], permanent: false });
     expect(result).toEqual({ succeeded: 4, failed: 0, errors: [] });
     expect(onProgress).toHaveBeenLastCalledWith(4, 4);
     expect(onProgress).toHaveBeenCalledTimes(4);

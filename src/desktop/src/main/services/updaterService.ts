@@ -1,21 +1,47 @@
-import { app } from 'electron';
-import { NotImplementedError } from './errors.js';
-
-export interface UpdaterCheckResult {
-  available: boolean;
-  version?: string;
-  url?: string;
-}
+import type { UpdaterCheckResult } from '@awapi/shared';
 
 const GITHUB_API_LATEST =
   'https://api.github.com/repos/awapi/awapi-compare/releases/latest';
 
+/** The part of `electron-updater`'s `autoUpdater` used here. */
+export interface AutoUpdaterLike {
+  autoDownload: boolean;
+  autoInstallOnAppQuit: boolean;
+  checkForUpdates(): Promise<unknown>;
+  downloadUpdate(): Promise<unknown>;
+  quitAndInstall(): void;
+}
+
+export interface UpdaterServiceDeps {
+  currentVersion: string;
+  fetch: typeof globalThis.fetch;
+  /** See {@link canInstallUpdates}. */
+  canInstall: boolean;
+  loadAutoUpdater(): Promise<AutoUpdaterLike>;
+  /** Called right before the app quits to install. */
+  beforeInstall?(): void;
+}
+
+/**
+ * Whether this build can replace itself. macOS refuses updates for apps
+ * without a Developer ID certificate, and `.deb` installs belong to the
+ * system's package manager, so those only get a download link.
+ */
+export function canInstallUpdates(env: {
+  platform: NodeJS.Platform;
+  isPackaged: boolean;
+  appImagePath: string | undefined;
+}): boolean {
+  if (!env.isPackaged) return false;
+  return env.platform === 'win32' || (env.platform === 'linux' && !!env.appImagePath);
+}
+
 function parseVersion(v: string): [number, number, number] {
-  const parts = v.replace(/^v/, '').split('.').map(Number);
+  const parts = v.replace(/^v/, '').split('.').map((n) => Number.parseInt(n, 10) || 0);
   return [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0];
 }
 
-function isNewer(remote: string, local: string): boolean {
+export function isNewer(remote: string, local: string): boolean {
   const [rMaj, rMin, rPat] = parseVersion(remote);
   const [lMaj, lMin, lPat] = parseVersion(local);
   if (rMaj !== lMaj) return rMaj > lMaj;
@@ -24,32 +50,47 @@ function isNewer(remote: string, local: string): boolean {
 }
 
 export class UpdaterService {
+  private autoUpdater: AutoUpdaterLike | null = null;
+  private downloaded = false;
+
+  constructor(private readonly deps: UpdaterServiceDeps) {}
+
+  /** Never rejects; a failed check is reported through `error`. */
   async check(): Promise<UpdaterCheckResult> {
     try {
-      const res = await fetch(GITHUB_API_LATEST, {
-        headers: { 'User-Agent': `awapi-compare/${app.getVersion()}` },
+      const res = await this.deps.fetch(GITHUB_API_LATEST, {
+        headers: { 'User-Agent': `awapi-compare/${this.deps.currentVersion}` },
       });
-      if (!res.ok) return { available: false };
-
+      if (!res.ok) return { available: false, error: `GitHub answered with ${res.status}` };
       const data = (await res.json()) as { tag_name?: string; html_url?: string };
-      const remoteTag = data.tag_name ?? '';
-      const remoteVersion = remoteTag.replace(/^v/, '');
-      const localVersion = app.getVersion();
-
-      const available = isNewer(remoteVersion, localVersion);
-      return available
-        ? { available: true, version: remoteVersion, url: data.html_url }
-        : { available: false };
-    } catch {
-      return { available: false };
+      const version = (data.tag_name ?? '').replace(/^v/, '');
+      if (!isNewer(version, this.deps.currentVersion)) return { available: false };
+      return {
+        available: true,
+        version,
+        url: data.html_url,
+        canInstall: this.deps.canInstall,
+      };
+    } catch (err) {
+      return { available: false, error: err instanceof Error ? err.message : String(err) };
     }
   }
 
-  download(): Promise<void> {
-    throw new NotImplementedError('updater.download', 'Phase 9');
+  /** Download the update. It is installed by {@link install} or on the next quit. */
+  async download(): Promise<void> {
+    if (!this.deps.canInstall) throw new Error('This installation cannot update itself.');
+    this.autoUpdater ??= await this.deps.loadAutoUpdater();
+    this.autoUpdater.autoDownload = false;
+    this.autoUpdater.autoInstallOnAppQuit = true;
+    await this.autoUpdater.checkForUpdates();
+    await this.autoUpdater.downloadUpdate();
+    this.downloaded = true;
   }
 
-  install(): Promise<void> {
-    throw new NotImplementedError('updater.install', 'Phase 9');
+  /** Quit and install. The renderer asks about unsaved changes first. */
+  install(): void {
+    if (!this.autoUpdater || !this.downloaded) throw new Error('No update has been downloaded.');
+    this.deps.beforeInstall?.();
+    this.autoUpdater.quitAndInstall();
   }
 }

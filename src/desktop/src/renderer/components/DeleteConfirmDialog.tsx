@@ -12,6 +12,8 @@ export interface DeleteConfirmDialogProps {
   otherSide?: 'left' | 'right';
   /** Whether the entries being deleted are directories (drives the warning copy). */
   isDirectory: boolean;
+  /** Deleted for good, instead of moved to the Trash / Recycle Bin. */
+  permanent?: boolean;
   /**
    * Confirm deletion.
    * @param applyToOther - true when the user checked "also delete from other side".
@@ -27,8 +29,16 @@ export interface DeleteConfirmDialogProps {
  * feels consistent.
  */
 export function DeleteConfirmDialog(props: DeleteConfirmDialogProps): JSX.Element {
-  const { target, primaryPath, otherPath, otherSide, isDirectory, onConfirm, onCancel } =
-    props;
+  const {
+    target,
+    primaryPath,
+    otherPath,
+    otherSide,
+    isDirectory,
+    permanent = false,
+    onConfirm,
+    onCancel,
+  } = props;
   const [applyToOther, setApplyToOther] = useState(false);
 
   const visiblePaths =
@@ -62,8 +72,8 @@ export function DeleteConfirmDialog(props: DeleteConfirmDialogProps): JSX.Elemen
         </header>
         <div className="awapi-modal__body">
           <p>
-            Permanently delete <strong>{target}</strong>?
-            {isDirectory ? ' All contents will be removed.' : ''}
+            {permanent ? 'Permanently delete' : 'Move to the Trash:'} <strong>{target}</strong>?
+            {isDirectory ? ' All contents are included.' : ''}
           </p>
           <ul className="awapi-modal__detail" style={{ paddingLeft: '1.25em' }}>
             {visiblePaths.map((p) => (
@@ -87,9 +97,11 @@ export function DeleteConfirmDialog(props: DeleteConfirmDialogProps): JSX.Elemen
               Also delete from {otherSide} side
             </label>
           ) : null}
-          <p className="awapi-modal__detail" style={{ marginTop: '0.6em' }}>
-            This cannot be undone.
-          </p>
+          {permanent ? (
+            <p className="awapi-modal__detail" style={{ marginTop: '0.6em' }}>
+              This cannot be undone.
+            </p>
+          ) : null}
         </div>
         <footer className="awapi-modal__footer">
           <button type="button" onClick={onCancel} autoFocus>

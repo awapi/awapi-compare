@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_DIFF_OPTIONS, mergeDiffOptions } from '@awapi/shared';
 
-import { pairingKey } from './pairing.js';
+import { pairEntries, pairingKey } from './pairing.js';
 
 const DEFAULT_PAIRING = DEFAULT_DIFF_OPTIONS.pairing;
 
@@ -77,5 +77,47 @@ describe('pairingKey — combinations', () => {
     }).pairing;
     const input = 'Src/Cafe\u0301.TS';
     expect(pairingKey(input, pairing)).toBe(input);
+  });
+});
+
+describe('pairEntries', () => {
+  const e = (relPath: string, type: 'file' | 'dir' = 'file') => ({
+    relPath,
+    name: relPath,
+    type,
+    size: 0,
+    mtimeMs: 0,
+    mode: 0,
+  });
+  const names = (
+    left: ReturnType<typeof e>[],
+    right: ReturnType<typeof e>[],
+    opts: Partial<Parameters<typeof pairEntries>[2]> = {},
+  ) =>
+    pairEntries(left, right, {
+      caseSensitive: true,
+      ignoreExtension: false,
+      unicodeNormalize: true,
+      ...opts,
+    }).map((p) => [p.left?.relPath, p.right?.relPath]);
+
+  it('keeps every file when extensions are ignored, preferring the exact name', () => {
+    expect(names([e('a.md'), e('a.txt')], [e('a.txt')], { ignoreExtension: true })).toEqual([
+      ['a.md', undefined],
+      ['a.txt', 'a.txt'],
+    ]);
+  });
+
+  it('keeps every file when case is ignored', () => {
+    expect(names([e('A.txt'), e('a.txt')], [e('a.txt')], { caseSensitive: false })).toEqual(
+      expect.arrayContaining([
+        ['a.txt', 'a.txt'],
+        ['A.txt', undefined],
+      ]),
+    );
+  });
+
+  it('does not ignore the extension of folders', () => {
+    expect(names([e('v1.2', 'dir')], [e('v1.3', 'dir')], { ignoreExtension: true })).toHaveLength(2);
   });
 });

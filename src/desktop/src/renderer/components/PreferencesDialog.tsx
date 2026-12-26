@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { JSX } from 'react';
 
+import { ShellIntegrationSection } from './ShellIntegrationSection.js';
 import {
   DEFAULT_PREFERENCES,
   type Preferences,
@@ -14,7 +15,7 @@ export interface PreferencesDialogProps {
   /** Close without saving. */
   onClose(): void;
   /**
-   * Host platform string — reserved for future platform-specific sections.
+   * Host platform. The file manager section only shows on macOS and Windows.
    */
   platform?: string;
 }
@@ -31,6 +32,7 @@ export function PreferencesDialog(props: PreferencesDialogProps): JSX.Element {
     value,
     onSave,
     onClose,
+    platform,
   } = props;
   const [draft, setDraft] = useState<Preferences>(() => ({ ...value }));
 
@@ -94,6 +96,38 @@ export function PreferencesDialog(props: PreferencesDialogProps): JSX.Element {
               destination files. Toggle this back on at any time to
               restore the confirmation prompt.
             </p>
+
+            <label className="awapi-modal__checkbox">
+              <input
+                type="checkbox"
+                checked={draft.deleteToTrash}
+                onChange={(e) =>
+                  setDraft((d) => ({ ...d, deleteToTrash: e.target.checked }))
+                }
+              />
+              <span>Move deleted items to the Trash / Recycle Bin</span>
+            </label>
+            <p className="awapi-modal__hint">
+              When off, deleting is permanent. Network drives may need this off.
+            </p>
+          </fieldset>
+
+          {platform === 'darwin' || platform === 'win32' ? (
+            <ShellIntegrationSection fileManager={platform === 'darwin' ? 'Finder' : 'Explorer'} />
+          ) : null}
+
+          <fieldset className="awapi-prefs__group">
+            <legend>Updates</legend>
+            <label className="awapi-modal__checkbox">
+              <input
+                type="checkbox"
+                checked={draft.checkForUpdates}
+                onChange={(e) =>
+                  setDraft((d) => ({ ...d, checkForUpdates: e.target.checked }))
+                }
+              />
+              <span>Check for a new version at startup</span>
+            </label>
           </fieldset>
         </div>
 

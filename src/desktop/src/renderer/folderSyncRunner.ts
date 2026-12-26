@@ -13,6 +13,8 @@ export interface RunFolderSyncOptions {
   leftRoot: string;
   rightRoot: string;
   fs: Pick<AwapiApi['fs'], 'copy' | 'rm'>;
+  /** Delete for good instead of moving to the Trash / Recycle Bin. */
+  permanentDelete?: boolean;
   onProgress?(done: number, total: number): void;
 }
 
@@ -22,7 +24,7 @@ function errorMessage(err: unknown): string {
 
 async function runItem(
   item: FolderSyncItem,
-  { leftRoot, rightRoot, fs }: RunFolderSyncOptions,
+  { leftRoot, rightRoot, fs, permanentDelete = false }: RunFolderSyncOptions,
 ): Promise<string[]> {
   switch (item.op) {
     case 'copy-left-to-right':
@@ -32,6 +34,7 @@ async function runItem(
       const result = await fs.copy({
         from: joinPath(fromRoot, item.relPath),
         to: joinPath(toRoot, item.relPath),
+        toRoot,
         overwrite: item.overwrite,
       });
       return result.errors.map((e) => e.message);
@@ -39,7 +42,10 @@ async function runItem(
     case 'delete-left':
     case 'delete-right': {
       const root = item.op === 'delete-left' ? leftRoot : rightRoot;
-      const result = await fs.rm({ paths: [joinPath(root, item.relPath)] });
+      const result = await fs.rm({
+        paths: [joinPath(root, item.relPath)],
+        permanent: permanentDelete,
+      });
       return result.errors.map((e) => e.message);
     }
   }

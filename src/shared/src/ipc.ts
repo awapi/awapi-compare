@@ -87,6 +87,11 @@ export interface FsScanResult {
 export interface FsCopyRequest {
   from: string;
   to: string;
+  /**
+   * Root folder `to` belongs to. When set, the copy is refused if that root is
+   * gone, or if `to` would land outside it through a symbolic link.
+   */
+  toRoot?: string;
   overwrite?: boolean;
   dryRun?: boolean;
 }
@@ -101,10 +106,12 @@ export interface FsCopyResult {
  * Delete one or more filesystem entries (files or directories). Each
  * path is processed independently; per-path errors are collected
  * rather than aborting the batch. Directories are removed
- * recursively.
+ * recursively. Entries go to the Trash / Recycle Bin unless
+ * `permanent` is set.
  */
 export interface FsRmRequest {
   paths: string[];
+  permanent?: boolean;
 }
 
 export interface FsRmResult {
@@ -270,8 +277,8 @@ export type InitialCompareSession =
       type: 'file';
       /** Absolute path to the left file. */
       leftPath: string;
-      /** Absolute path to the right file. */
-      rightPath: string;
+      /** Absolute path to the right file. Omit to leave the right side empty. */
+      rightPath?: string;
     }
   | {
       type: 'merge';
@@ -284,6 +291,17 @@ export type InitialCompareSession =
       /** Absolute path the merged result is saved to (`$MERGED`). */
       outputPath: string;
     };
+
+export interface UpdaterCheckResult {
+  available: boolean;
+  version?: string;
+  /** Release page to download from. */
+  url?: string;
+  /** True when the app can download and install the update itself. */
+  canInstall?: boolean;
+  /** Set when the check itself failed (e.g. offline). */
+  error?: string;
+}
 
 /**
  * A minimal entry-shaped sample used by the rules editor's live preview.
@@ -379,8 +397,10 @@ export interface AwapiApi {
     test(req: RulesTestRequest): Promise<RulesTestResponse>;
   };
   updater: {
-    check(): Promise<{ available: boolean; version?: string; url?: string }>;
+    check(): Promise<UpdaterCheckResult>;
+    /** Download the update found by `check` (only when it reported `canInstall`). */
     download(): Promise<void>;
+    /** Quit and install. Resolve unsaved changes before calling this. */
     install(): Promise<void>;
   };
   app: {

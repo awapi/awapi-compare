@@ -1,34 +1,88 @@
 import { execFile } from 'node:child_process';
+import { promises as fsPromises } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
+
+import {
+  installQuickActions,
+  quickActionsInstalled,
+  removeQuickActions,
+  type QuickActionFs,
+} from './macQuickActions.js';
 
 const execFileAsync = promisify(execFile);
 
 type ExecFn = (cmd: string, args: string[]) => Promise<unknown>;
 
+export interface ShellIntegrationDeps {
+  fs?: QuickActionFs;
+  /** Where Finder Quick Actions live. Defaults to `~/Library/Services`. */
+  servicesDir?: string;
+}
+
+/** Present in the user data folder once the user removed the menu entries. */
+const OPT_OUT_FILE = 'shell-integration-off';
+
 /**
- * Manages Windows Explorer context menu registration for AwapiCompare.
+ * Manages the Windows Explorer context menu and the macOS Finder Quick
+ * Actions for AwapiCompare.
  *
- * Writes per-user (HKCU) registry keys via PowerShell — no elevation required.
+ * Windows: writes per-user (HKCU) registry keys via PowerShell — no elevation
+ * required. macOS: writes Automator workflows to `~/Library/Services`.
  *
  * Pass a custom `execFn` to replace `child_process.execFile` in tests.
  */
 export class ShellIntegrationService {
   private execFn: ExecFn;
 
-  constructor(_userDataPath: string, execFn?: ExecFn) {
+  private readonly fs: QuickActionFs;
+  private readonly servicesDir: string;
+
+  constructor(
+    private readonly userDataPath: string,
+    execFn?: ExecFn,
+    deps: ShellIntegrationDeps = {},
+  ) {
     this.execFn = execFn ?? ((cmd, args) => execFileAsync(cmd, args));
+    this.fs = deps.fs ?? (fsPromises as unknown as QuickActionFs);
+    this.servicesDir = deps.servicesDir ?? join(homedir(), 'Library', 'Services');
+  }
+
+  /** True when the user removed the entries, so launch must not re-add them. */
+  async isOptedOut(): Promise<boolean> {
+    return this.fs.readFile(join(this.userDataPath, OPT_OUT_FILE), 'utf8').then(
+      () => true,
+      () => false,
+    );
+  }
+
+  /** Add the menu entries at the user's request. */
+  async enable(exePath: string): Promise<void> {
+    await this.register(exePath);
+    await this.fs.rm(join(this.userDataPath, OPT_OUT_FILE), { recursive: true, force: true });
+  }
+
+  /** Remove the menu entries at the user's request, and keep them removed. */
+  async disable(): Promise<void> {
+    await this.unregister();
+    await this.fs.writeFile(join(this.userDataPath, OPT_OUT_FILE), '');
   }
 
   /**
-   * Registers Windows Explorer context menu entries for AwapiCompare.
-   * Only supported on Windows; throws on other platforms.
+   * Adds the Explorer context menu entries (Windows) or Finder Quick Actions
+   * (macOS). Throws on other platforms.
    */
   async register(exePath: string): Promise<void> {
     if (process.platform === 'win32') {
       await this.runPs(buildRegisterScript(exePath));
       return;
     }
-    throw new Error('Shell integration is only supported on Windows');
+    if (process.platform === 'darwin') {
+      await installQuickActions(this.fs, this.servicesDir, exePath);
+      return;
+    }
+    throw new Error('Shell integration is only supported on Windows and macOS');
   }
 
   /**
@@ -38,19 +92,24 @@ export class ShellIntegrationService {
   async unregister(): Promise<void> {
     if (process.platform === 'win32') {
       await this.runPs(buildUnregisterScript());
+    } else if (process.platform === 'darwin') {
+      await removeQuickActions(this.fs, this.servicesDir);
     }
   }
 
   /**
-   * Returns `true` when Windows Explorer context menu entries are installed.
-   * Always `false` on non-Windows platforms.
+   * Returns `true` when the menu entries are installed. On macOS they must
+   * also open this copy of the app (`exePath`).
    *
-   * Checks the `ShellIntegrationVersion` marker that {@link register} writes
+   * On Windows this checks the `ShellIntegrationVersion` marker that {@link register} writes
    * as its last step. Older installs (registry verbs / COM handler only, no
    * Windows 11 sparse package) lack the marker or carry an older value, so
    * they return `false` and get re-registered on the next launch.
    */
-  async isRegistered(): Promise<boolean> {
+  async isRegistered(exePath = ''): Promise<boolean> {
+    if (process.platform === 'darwin') {
+      return quickActionsInstalled(this.fs, this.servicesDir, exePath);
+    }
     if (process.platform === 'win32') {
       try {
         const result = (await this.execFn('reg', [

@@ -225,3 +225,46 @@ describe('planFolderSync', () => {
     expect(countFolderSyncDeletes(plan)).toBe(1);
   });
 });
+
+describe('planFolderSync — conflicts protect what is below them', () => {
+  it('leaves the contents of a folder alone when the other side has a file there', () => {
+    const pairs = [pair('x', 'different', { left: 'file', right: 'dir' }), pair('x/a.txt', 'right-only')];
+    const plan = planFolderSync(pairs, 'mirror-left-to-right');
+    expect(plan.items).toEqual([]);
+    expect(plan.conflicts.map((c) => c.relPath)).toEqual(['x']);
+  });
+
+  it('applies conflicts outside the selection too', () => {
+    const child = pair('x/a.txt', 'right-only');
+    const all = [pair('x', 'different', { left: 'symlink', right: 'dir' }), child];
+    expect(planFolderSync([child], 'mirror-left-to-right', all).items).toEqual([]);
+  });
+
+  it('does not touch names that differ only in case', () => {
+    const pairs = [
+      pair('Foo.txt', 'left-only'),
+      pair('foo.txt', 'right-only'),
+      pair('Docs', 'left-only', { left: 'dir' }),
+      pair('docs', 'right-only', { right: 'dir' }),
+      pair('docs/b.txt', 'right-only'),
+      pair('other.txt', 'right-only'),
+    ];
+    const plan = planFolderSync(pairs, 'mirror-left-to-right');
+    expect(plan.items.map((i) => i.relPath)).toEqual(['other.txt']);
+    expect(plan.conflicts).toHaveLength(4);
+  });
+
+  it('reports symbolic links instead of pretending to copy them', () => {
+    const plan = planFolderSync([pair('link', 'left-only', { left: 'symlink' })], 'two-way');
+    expect(plan.items).toEqual([]);
+    expect(plan.conflicts[0]?.reason).toMatch(/symbolic links/i);
+  });
+
+  it('copies from the name used on the source side', () => {
+    const p = { ...pair('a.md', 'newer-right'), right: entry('a.txt') };
+    expect(ops([p], 'two-way')).toEqual(['copy-right-to-left:a.txt']);
+    expect(ops([{ relPath: 'z', status: 'newer-left', left: entry('z'), right: entry('z') }], 'two-way')).toEqual([
+      'copy-left-to-right:z',
+    ]);
+  });
+});

@@ -51,3 +51,6 @@ THIRD_PARTY_NOTICES.md
 *.pem
 *.key
 /Python
+
+# Not build output: the "release" agent skill.
+!.agents/skills/release/

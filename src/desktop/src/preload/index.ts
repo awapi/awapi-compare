@@ -25,6 +25,7 @@ import type {
   RulesTestResponse,
   ScanProgress,
   Session,
+  UpdaterCheckResult,
 } from '@awapi/shared';
 import { IpcChannel } from '@awapi/shared';
 
@@ -73,8 +74,7 @@ const api: AwapiApi = {
       ipcRenderer.invoke(IpcChannel.RulesTest, req),
   },
   updater: {
-    check: (): Promise<{ available: boolean; version?: string; url?: string }> =>
-      ipcRenderer.invoke(IpcChannel.UpdaterCheck),
+    check: (): Promise<UpdaterCheckResult> => ipcRenderer.invoke(IpcChannel.UpdaterCheck),
     download: (): Promise<void> => ipcRenderer.invoke(IpcChannel.UpdaterDownload),
     install: (): Promise<void> => ipcRenderer.invoke(IpcChannel.UpdaterInstall),
   },

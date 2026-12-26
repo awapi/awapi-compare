@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { basename, extname, joinPath } from './paths.js';
+import { basename, extname, joinPath, containingRoot } from './paths.js';
 
 describe('joinPath', () => {
   it('joins a posix root and rel path with /', () => {
@@ -45,5 +45,13 @@ describe('extname', () => {
   it('returns an empty string when no extension is present', () => {
     expect(extname('Dockerfile')).toBe('');
     expect(extname('.env')).toBe('');
+  });
+});
+
+describe('containingRoot', () => {
+  it('picks the deepest root that contains the path', () => {
+    expect(containingRoot('/a/b/c.txt', ['/a', '/a/b/'])).toBe('/a/b');
+    expect(containingRoot('C:\\x\\c.txt', ['C:\\x'])).toBe('C:\\x');
+    expect(containingRoot('/ab/c.txt', ['/a', ''])).toBeUndefined();
   });
 });

@@ -6,7 +6,7 @@ contributors, and machines.
 
 ## Files
 
-- **`plan.md`** — The canonical, checkbox-tracked task list. Organized by phase.
+- **`plan.md`** — The canonical, checkbox-tracked task list. Organized by priority.
   Every actionable unit is a `- [ ]` checkbox.
 - **`branches/<branch-name>.md`** *(optional)* — In-flight notes for long-lived
   feature branches. Use when you're mid-task and don't want to lose context.
@@ -14,22 +14,19 @@ contributors, and machines.
 
 ## Rules
 
-1. **Read `plan.md` first** at the start of every session to see what's done
-   and what's next.
-2. **Only tick a checkbox (`- [x]`) when the change is merged to `main`.**
-   Work-in-progress belongs in a branch note, not in the main checkbox.
-3. **Every PR that completes a task must tick the matching checkbox in the
-   same PR.** This is enforced by the PR template and
-   `.github/copilot-instructions.md`.
+1. **Read `plan.md`** when choosing what to work on next.
+2. **Tick a checkbox (`- [x]`) in the PR that completes the task**, so it
+   lands on `main` together with the change. The PR template asks for this.
+3. **Don't tick work in progress.** Keep notes in a branch file instead.
 4. **If a task grows, split it** into sub-checkboxes rather than ticking a
    partial item.
 5. **If scope changes**, update `plan.md` in a dedicated PR titled
    `plan: <reason>`; don't hide scope changes inside feature PRs.
 
-## Workflow for Copilot / agents
+## Workflow for agents continuing the plan
 
 1. Open `todo/plan.md`.
-2. Find the next unchecked item whose prerequisites are satisfied.
-3. Implement it (with tests, per `.github/copilot-instructions.md`).
+2. Find the next unchecked item in the highest-priority section.
+3. Implement it (with tests, per `AGENTS.md`).
 4. Tick the box in the same commit/PR.
 5. Repeat.

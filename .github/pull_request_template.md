@@ -4,11 +4,11 @@
 
 ## Related plan item
 
-<!-- Link or quote the `todo/plan.md` checkbox this PR completes. -->
+<!-- Link or quote the `todo/plan.md` checkbox this PR completes, or "none". -->
 
 ## Checklist
 
-- [ ] The matching checkbox in [`todo/plan.md`](../todo/plan.md) is ticked in this PR.
+- [ ] The matching checkbox in [`todo/plan.md`](../todo/plan.md) is ticked in this PR (if there is one).
 - [ ] Unit tests added/updated (Vitest).
 - [ ] `just lint` passes.
 - [ ] `just typecheck` passes.

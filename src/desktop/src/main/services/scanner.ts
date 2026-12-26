@@ -32,6 +32,8 @@ export interface ScannerOptions {
   fs?: ScannerFs;
   /** Path join/normalisation. Defaults to `node:path.posix` semantics. */
   pathJoin?: (...parts: string[]) => string;
+  /** Return true to report a folder but not read its contents. */
+  skipContents?: (dir: FsEntry) => boolean;
   /** When aborted, the walk stops at the next entry and the generator ends. */
   signal?: AbortSignal;
 }
@@ -66,7 +68,7 @@ export async function* scan(
   const visited = new Set<string>();
   if (rootReal) visited.add(rootReal);
 
-  yield* walk(fs, root, '', follow, visited, options.signal);
+  yield* walk(fs, root, '', follow, visited, options);
 }
 
 async function* walk(
@@ -75,8 +77,9 @@ async function* walk(
   relDir: string,
   follow: boolean,
   visited: Set<string>,
-  signal: AbortSignal | undefined,
+  options: ScannerOptions,
 ): AsyncGenerator<ScanItem, void, void> {
+  const { signal, skipContents } = options;
   if (signal?.aborted) return;
   let dirents: Awaited<ReturnType<ScannerFs['promises']['readdir']>>;
   try {
@@ -136,18 +139,16 @@ async function* walk(
         continue;
       }
       if (tstat.isDirectory()) {
-        yield {
-          kind: 'entry',
-          entry: {
-            relPath: relChild,
-            name: d.name,
-            type: 'dir',
-            size: 0,
-            mtimeMs: tstat.mtimeMs,
-            mode: tstat.mode,
-          },
+        const entry: FsEntry = {
+          relPath: relChild,
+          name: d.name,
+          type: 'dir',
+          size: 0,
+          mtimeMs: tstat.mtimeMs,
+          mode: tstat.mode,
         };
-        yield* walk(fs, target, relChild, follow, visited, signal);
+        yield { kind: 'entry', entry };
+        if (!skipContents?.(entry)) yield* walk(fs, target, relChild, follow, visited, options);
       } else if (tstat.isFile()) {
         yield {
           kind: 'entry',
@@ -165,18 +166,16 @@ async function* walk(
     }
 
     if (stat.isDirectory()) {
-      yield {
-        kind: 'entry',
-        entry: {
-          relPath: relChild,
-          name: d.name,
-          type: 'dir',
-          size: 0,
-          mtimeMs: stat.mtimeMs,
-          mode: stat.mode,
-        },
+      const entry: FsEntry = {
+        relPath: relChild,
+        name: d.name,
+        type: 'dir',
+        size: 0,
+        mtimeMs: stat.mtimeMs,
+        mode: stat.mode,
       };
-      yield* walk(fs, absChild, relChild, follow, visited, signal);
+      yield { kind: 'entry', entry };
+      if (!skipContents?.(entry)) yield* walk(fs, absChild, relChild, follow, visited, options);
       continue;
     }
 
