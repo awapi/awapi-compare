@@ -65,7 +65,7 @@ single path becomes the left side.
 
 | Flag       | Required | Default  | Description                                                  |
 | ---------- | -------- | -------- | ------------------------------------------------------------ |
-| `--type`   | no       | —        | `folder` or `file`. Detected from the paths, so rarely needed. |
+| `--type`   | no       | —        | Avoid: see the note under [merge](#three-way-merge-from-the-command-line). The kind is detected from the paths. |
 | `--left`   | yes\*    | —        | Left-hand path. Relative paths resolve against `cwd`.        |
 | `--right`  | yes\*    | —        | Right-hand path. Relative paths resolve against `cwd`.       |
 | `--mode`   | no       | `quick`  | Compare algorithm: `quick`, `thorough`, or `binary`.         |
@@ -84,10 +84,9 @@ awapi-compare [--base <basePath>] --left <leftPath> --right <rightPath> --output
 
 Passing `--output` opens a [three-way merge](#three-way-merge) tab instead
 of a folder compare. `--base` is optional (an empty base is used when it
-is omitted); `--type merge` is accepted but not needed. Prefer the
-`--output` form: `--type` is a reserved Chromium switch and the
-`--type=merge` spelling crashes the Electron binary when it is passed
-directly. `AWAPI_BASE` and `AWAPI_OUTPUT` are the matching env vars.
+is omitted). Leave out `--type`: it is a reserved Chromium switch, and the
+app may crash or open no window when it is passed directly. If you need it,
+set `AWAPI_TYPE` instead. `AWAPI_BASE` and `AWAPI_OUTPUT` are the matching env vars.
 
 The process exits with code **0** if the output file was written while the
 window was open and **1** if it was closed without saving, so it can be
@@ -148,7 +147,7 @@ Shortcuts → Services → Files and Folders**. If you move the app, add them
 again.
 
 **Windows.** The entries are added on install. Remove or re-add them in
-**Preferences → Explorer**. **Send to → AwapiCompare** takes one or two items.
+**Preferences → Explorer**; updates keep that choice. **Send to → AwapiCompare** takes one or two items.
 
 ## Folder table: sorting and view filters
 

@@ -23,7 +23,25 @@
 !macroend
 
 ; ---- Install phase --------------------------------------------------------
+; Updates run the installer too, so leave the entries out when the user removed
+; them in Preferences. The file must match OPT_OUT_FILE in shellIntegrationService.ts.
 !macro customInstall
+  Push $R3
+  ; Electron keeps user data per user, even for an all-users install.
+  SetShellVarContext current
+  StrCpy $R3 "$APPDATA\${PRODUCT_NAME}\shell-integration-off"
+  ${If} $installMode == "all"
+    SetShellVarContext all
+  ${EndIf}
+  ${If} ${FileExists} "$R3"
+    DetailPrint "Explorer context menu entries were removed in Preferences; not adding them."
+  ${Else}
+    !insertmacro AwapiRegisterShell
+  ${EndIf}
+  Pop $R3
+!macroend
+
+!macro AwapiRegisterShell
   DetailPrint "Registering AwapiCompare Explorer context menu entries..."
 
   ; NOTE: Each WriteRegStr MUST be on a single line (no NSIS line continuation).

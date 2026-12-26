@@ -22,7 +22,7 @@
 //!
 //! Invocations launch `AwapiCompare.exe` with the same CLI flags used by the
 //! classic registry verbs (`--set-left`, `--compare-pending`,
-//! `--type/--left/--right`), so the app-side flow is identical.
+//! `--left/--right`), so the app-side flow is identical.
 
 use std::sync::Mutex;
 
@@ -34,7 +34,9 @@ use windows::Win32::UI::Shell::{
     IShellItemArray, SHStrDupW, SIGDN_FILESYSPATH,
 };
 
-use crate::util::{base_name, get_exe_path, is_directory, launch_awapi, pending_left_path};
+use crate::util::{
+    base_name, compare_params, get_exe_path, is_directory, launch_awapi, pending_left_path,
+};
 
 // EXPCMDSTATE / EXPCMDFLAGS values (shobjidl_core.h). Declared locally as
 // plain u32 so they can be returned from GetState/GetFlags without wrapper
@@ -239,11 +241,7 @@ impl IExplorerCommand_Impl for SubCommand_Impl {
                 let [left, right] = sel.paths.as_slice() else {
                     return Err(Error::from(E_INVALIDARG));
                 };
-                let compare_type = if is_directory(left) { "folder" } else { "file" };
-                launch_awapi(
-                    &exe,
-                    &format!("--type {compare_type} --left \"{left}\" --right \"{right}\""),
-                )
+                launch_awapi(&exe, &compare_params(left, right))
             }
         }
     }

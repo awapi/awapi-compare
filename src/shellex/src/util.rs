@@ -55,6 +55,14 @@ pub(crate) fn get_exe_path() -> Option<String> {
     Some(String::from_utf16_lossy(&buf[..trimmed]))
 }
 
+/// Arguments that make the app compare two paths.
+///
+/// There is no `--type` here: Chromium reserves that switch, and Electron
+/// hangs without a window when it is given. The app tells files from folders.
+pub(crate) fn compare_params(left: &str, right: &str) -> String {
+    format!("--left \"{left}\" --right \"{right}\"")
+}
+
 /// Spawns `AwapiCompare.exe <params>` via `ShellExecuteW`.
 ///
 /// Windows paths cannot legally contain double-quote characters, so callers
@@ -160,7 +168,14 @@ pub(crate) fn base_name(path: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use super::{base_name, extract_json_string};
+    use super::{base_name, compare_params, extract_json_string};
+
+    #[test]
+    fn compare_params_quotes_paths_and_avoids_the_reserved_type_switch() {
+        let params = compare_params("C:\\a b\\l.txt", "C:\\a b\\r.txt");
+        assert_eq!(params, r#"--left "C:\a b\l.txt" --right "C:\a b\r.txt""#);
+        assert!(!params.contains("--type"));
+    }
 
     #[test]
     fn extracts_plain_path() {

@@ -1,7 +1,10 @@
+import { readFileSync } from 'node:fs';
+
 import { Volume } from 'memfs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  OPT_OUT_FILE,
   ShellIntegrationService,
   SHELLEX_CLSID,
   SHELL_INTEGRATION_VERSION,
@@ -133,6 +136,25 @@ describe('ShellIntegrationService — exec interactions (win32 only)', () => {
     const exec = vi.fn().mockRejectedValue(new Error('key not found'));
     const svc = new ShellIntegrationService('', exec);
     expect(await svc.isRegistered()).toBe(false);
+  });
+});
+
+// ---- installer.nsh ---------------------------------------------------------
+
+describe('installer.nsh', () => {
+  const nsh = readFileSync(new URL('../../../../../resources/installer.nsh', import.meta.url), 'utf8');
+
+  it('only adds the menu entries when the user has not removed them', () => {
+    const install = /!macro customInstall\r?\n([\s\S]*?)!macroend/.exec(nsh)?.[1] ?? '';
+    expect(install).toContain(`\\${OPT_OUT_FILE}"`);
+    expect(install).toMatch(/FileExists[\s\S]*\$\{Else\}\s*!insertmacro AwapiRegisterShell/);
+    expect(install).not.toContain('WriteRegStr');
+  });
+
+  it('uses the same identifiers as the app', () => {
+    expect(nsh).toContain(`AWAPI_SHELLEX_CLSID "${SHELLEX_CLSID}"`);
+    expect(nsh).toContain(`AWAPI_SPARSE_PACKAGE "${SPARSE_PACKAGE_NAME}"`);
+    expect(nsh).toContain(`AWAPI_SHELL_INTEGRATION_VERSION "${SHELL_INTEGRATION_VERSION}"`);
   });
 });
 

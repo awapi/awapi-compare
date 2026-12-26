@@ -21,8 +21,11 @@ export interface ShellIntegrationDeps {
   servicesDir?: string;
 }
 
-/** Present in the user data folder once the user removed the menu entries. */
-const OPT_OUT_FILE = 'shell-integration-off';
+/**
+ * Present in the user data folder once the user removed the menu entries.
+ * `resources/installer.nsh` looks for it too, so updates don't re-add them.
+ */
+export const OPT_OUT_FILE = 'shell-integration-off';
 
 /**
  * Manages the Windows Explorer context menu and the macOS Finder Quick

@@ -56,7 +56,7 @@ timezone), and content-comparison strategy live in
 ## Launch arguments
 
 CLI flags / env vars passed to the Electron binary
-(`--type folder --left … --right … [--mode …]`, or `AWAPI_LEFT` /
+(`--left … --right … [--mode …]`, or `AWAPI_LEFT` /
 `AWAPI_RIGHT` / `AWAPI_MODE` / `AWAPI_TYPE`) are parsed in
 `src/desktop/src/main/cliArgs.ts` (pure, electron-free, fully
 unit-tested). The result is stashed on the `Services` object as

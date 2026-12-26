@@ -10,9 +10,13 @@ import type { CompareMode, InitialCompareSession } from '@awapi/shared';
  *
  * Usage:
  *
- *   awapi-compare --type folder --left ./a --right ./b [--mode quick|thorough|binary]
+ *   awapi-compare --left ./a --right ./b [--mode quick|thorough|binary]
  *   awapi-compare [--base ./base] --left ./ours --right ./theirs --output ./merged   # three-way merge
- *                 (`--type merge` is accepted too; --output alone selects a merge)
+ *                 (--output alone selects a merge)
+ *
+ * `--type` is parsed too, but Chromium reserves it: given directly to the app
+ * it can crash or open no window. Use AWAPI_TYPE.
+ *
  *   awapi-compare <left> [<right>]           # bare paths, e.g. from "Send to"
  *   awapi-compare --register-shell           # add the Explorer / Finder menu entries
  *   awapi-compare --unregister-shell         # remove the Explorer / Finder menu entries

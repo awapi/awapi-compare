@@ -260,7 +260,7 @@ export type DialogConfirmUnsavedChoice = 'save' | 'discard' | 'cancel';
 
 /**
  * Initial compare session injected at app launch from CLI args or env
- * vars (e.g. `awapi-compare --type folder --left ./a --right ./b`).
+ * vars (e.g. `awapi-compare --left ./a --right ./b`).
  * The renderer fetches this once on startup and pre-populates the
  * first compare tab. `null` means "no CLI session — open empty".
  */

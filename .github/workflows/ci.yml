@@ -90,5 +90,8 @@ jobs:
         with:
           workspaces: src/shellex
 
+      - name: Test
+        run: cargo test --manifest-path src/shellex/Cargo.toml
+
       - name: Compile (x64 + arm64)
         run: cargo build --manifest-path src/shellex/Cargo.toml --target x86_64-pc-windows-msvc --target aarch64-pc-windows-msvc --release

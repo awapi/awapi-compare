@@ -44,7 +44,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     MIIM_BITMAP, MIIM_FTYPE, MIIM_ID, MIIM_STRING, MFT_STRING,
 };
 
-use crate::util::{get_exe_path, is_directory, launch_awapi};
+use crate::util::{compare_params, get_exe_path, is_directory, launch_awapi};
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -251,10 +251,7 @@ impl IContextMenu_Impl for ContextMenuHandler_Impl {
         }
 
         let exe = get_exe_path().ok_or_else(|| Error::from(E_FAIL))?;
-        let compare_type = if is_directory(&state.paths[0]) { "folder" } else { "file" };
-        let (left, right) = (&state.paths[0], &state.paths[1]);
-
-        launch_awapi(&exe, &format!("--type {compare_type} --left \"{left}\" --right \"{right}\""))
+        launch_awapi(&exe, &compare_params(&state.paths[0], &state.paths[1]))
     }
 
     fn GetCommandString(
