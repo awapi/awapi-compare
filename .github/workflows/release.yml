@@ -57,19 +57,13 @@ jobs:
         if: runner.os != 'Windows'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # No paid certificates: macOS is signed ad hoc, Windows not at
-          # all. Disable electron-builder's automatic certificate discovery
-          # so it doesn't pick up an identity living on the runner. When
-          # signing certificates are provisioned, remove this line and
-          # populate the CSC_* / APPLE_* secrets below.
+          # No paid certificates: macOS is signed ad hoc. Disable automatic
+          # certificate discovery so electron-builder doesn't pick up an
+          # identity living on the runner.
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-          # Signing secret slots — empty in v1; reserved for future use.
-          CSC_LINK: ${{ secrets.CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
-          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          # Do not add `CSC_LINK: ${{ secrets.CSC_LINK }}` until that secret
+          # exists: a missing secret becomes an empty string, which
+          # electron-builder reads as a file path and fails with "not a file".
         run: pnpm --filter @awapi/desktop exec electron-builder --config ../../electron-builder.yml --publish always
 
       # Both shell-extension arches ship in every Windows installer (the
