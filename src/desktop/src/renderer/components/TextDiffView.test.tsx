@@ -70,6 +70,17 @@ function makeMonaco(models: { l: FakeModel; r: FakeModel }): MonacoLike {
   };
 }
 
+/**
+ * Wait for the editor to mount and for React to run the effects that follow.
+ * The component flips to 'ready' outside act(), so the DOM can update before
+ * its re-sync effect has run. That effect resets any model edit made in the
+ * gap, which made edit-then-assert tests flaky on slow runners.
+ */
+async function waitForEditorReady(): Promise<void> {
+  await waitFor(() => expect(screen.queryByText(/loading editor/i)).not.toBeInTheDocument());
+  await act(async () => {});
+}
+
 describe('<TextDiffView /> save flow', () => {
   it('calls onSave with the modified-side value via the actions ref and clears the dirty flag', async () => {
     const l = makeModel('left');
@@ -92,7 +103,7 @@ describe('<TextDiffView /> save flow', () => {
       />,
     );
     // Wait for the editor to mount.
-    await waitFor(() => expect(screen.queryByText(/loading editor/i)).not.toBeInTheDocument());
+    await waitForEditorReady();
     expect(actionsRef.current).not.toBeNull();
     // Edit the modified model and assert dirty bubbled up.
     act(() => {
@@ -140,7 +151,7 @@ describe('<TextDiffView /> save flow', () => {
         monacoLoader={async () => makeMonaco({ l, r })}
       />,
     );
-    await waitFor(() => expect(screen.queryByText(/loading editor/i)).not.toBeInTheDocument());
+    await waitForEditorReady();
     act(() => {
       r.setValue('right2');
       r.fire();
@@ -165,7 +176,7 @@ describe('<TextDiffView /> re-sync models on prop change', () => {
         monacoLoader={async () => makeMonaco({ l, r })}
       />,
     );
-    await waitFor(() => expect(screen.queryByText(/loading editor/i)).not.toBeInTheDocument());
+    await waitForEditorReady();
     // Swap: left becomes absent ('' passed by FileDiffViewSwitcher), right receives the content.
     rerender(
       <TextDiffView
@@ -190,7 +201,7 @@ describe('<TextDiffView /> re-sync models on prop change', () => {
         monacoLoader={async () => makeMonaco({ l, r })}
       />,
     );
-    await waitFor(() => expect(screen.queryByText(/loading editor/i)).not.toBeInTheDocument());
+    await waitForEditorReady();
     // null means "still loading" — model must not be cleared.
     rerender(
       <TextDiffView
@@ -260,7 +271,7 @@ describe('<TextDiffView /> copy context-menu actions', () => {
         monacoLoader={async () => monaco}
       />,
     );
-    await waitFor(() => expect(screen.queryByText(/loading editor/i)).not.toBeInTheDocument());
+    await waitForEditorReady();
 
     const action = origEditor.capturedActions.find((a) => a.id === 'awapi.copySelectionToRight');
     expect(action).toBeDefined();
@@ -284,7 +295,7 @@ describe('<TextDiffView /> copy context-menu actions', () => {
         monacoLoader={async () => monaco}
       />,
     );
-    await waitFor(() => expect(screen.queryByText(/loading editor/i)).not.toBeInTheDocument());
+    await waitForEditorReady();
 
     const action = modEditor.capturedActions.find((a) => a.id === 'awapi.copySelectionToLeft');
     expect(action).toBeDefined();
@@ -307,7 +318,7 @@ describe('<TextDiffView /> copy context-menu actions', () => {
         monacoLoader={async () => monaco}
       />,
     );
-    await waitFor(() => expect(screen.queryByText(/loading editor/i)).not.toBeInTheDocument());
+    await waitForEditorReady();
 
     const action = origEditor.capturedActions.find((a) => a.id === 'awapi.copySelectionToRight');
     expect(action).toBeDefined();
