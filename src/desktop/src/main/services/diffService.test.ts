@@ -28,7 +28,7 @@ function dir(overrides: Partial<FsEntry> = {}): FsEntry {
 /** Force the engine into "always read content" mode for tests that
  *  exercise the hash-comparison branches. */
 const ALWAYS_HASH = mergeDiffOptions({
-  content: { skipWhenAttributesMatch: false },
+  content: { mode: 'checksum', skipWhenAttributesMatch: false },
 });
 
 describe('classifyPair — invariants', () => {
@@ -129,7 +129,7 @@ describe('classifyPair — thorough / binary mode', () => {
 
   it('overrideAttributesResult:false keeps "identical" when attrs say so', () => {
     const opts = mergeDiffOptions({
-      content: { skipWhenAttributesMatch: false, overrideAttributesResult: false },
+      content: { mode: 'checksum', skipWhenAttributesMatch: false, overrideAttributesResult: false },
     });
     // Same size + same mtime, but content differs — caller asked the
     // engine to honour the attribute verdict.
@@ -247,7 +247,7 @@ describe('diffOptionsFromMode round-trip', () => {
 
   it('DEFAULT_DIFF_OPTIONS yields identical for identical files', () => {
     expect(
-      classifyPair(file(), file(), 'thorough', undefined, { diffOptions: DEFAULT_DIFF_OPTIONS }),
+      classifyPair(file(), file(), 'quick', undefined, { diffOptions: DEFAULT_DIFF_OPTIONS }),
     ).toBe('identical');
   });
 });

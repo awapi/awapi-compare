@@ -199,6 +199,47 @@ describe('sessionStore', () => {
     expect(store.getState().pairs).toEqual(before);
   });
 
+  it('starts in quick mode without content reads', () => {
+    const s = makeStore().getState();
+    expect(s.mode).toBe('quick');
+    expect(s.diffOptions.content.mode).toBe('off');
+  });
+
+  it('keeps mode and content mode in sync from either setter', () => {
+    const store = makeStore();
+    store.getState().setMode('thorough');
+    expect(store.getState().diffOptions.content.mode).toBe('checksum');
+    store.getState().setDiffOptions(mergeDiffOptions({ content: { mode: 'binary' } }));
+    expect(store.getState().mode).toBe('binary');
+    store.getState().setMode('quick');
+    expect(store.getState().diffOptions.content.mode).toBe('off');
+  });
+
+  it('derives mode when initial provides diffOptions without mode', () => {
+    const store = makeStore({
+      diffOptions: mergeDiffOptions({ content: { mode: 'checksum' } }),
+    });
+    expect(store.getState().mode).toBe('thorough');
+    expect(store.getState().diffOptions.content.mode).toBe('checksum');
+  });
+
+  it('repairs older snapshots that say quick but hash contents', () => {
+    const snapshot: SessionSnapshot = {
+      ...createEmptySnapshot(),
+      mode: 'quick',
+      diffOptions: mergeDiffOptions({
+        attributes: { size: false },
+        content: { mode: 'checksum' },
+      }),
+    };
+    const loaded = makeStore();
+    loaded.getState().loadSnapshot(snapshot);
+    for (const store of [loaded, makeStore(snapshot)]) {
+      expect(store.getState().diffOptions.content.mode).toBe('off');
+      expect(store.getState().diffOptions.attributes.size).toBe(false);
+    }
+  });
+
   it('setDiffOptions replaces the policy and bumps updatedAt', () => {
     let t = 1000;
     const store = createSessionStore({ generateId: () => 'id', now: () => t });

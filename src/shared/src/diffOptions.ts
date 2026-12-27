@@ -12,9 +12,9 @@ export const ONE_HOUR_MS = 60 * 60 * 1000;
 /**
  * The factory default {@link DiffOptions}. Conservative settings:
  * compare both size and mtime (2 s tolerance), case-sensitive pairing,
- * Unicode-normalised filenames, and a checksum-based content compare
- * that is skipped when attributes already say identical and overrides
- * the attribute verdict otherwise.
+ * Unicode-normalised filenames, and no content reads (`quick` mode). When
+ * a content mode is turned on, reads are skipped if attributes already say
+ * identical, and the content verdict overrides the attribute one otherwise.
  */
 export const DEFAULT_DIFF_OPTIONS: DiffOptions = Object.freeze({
   attributes: {
@@ -32,7 +32,7 @@ export const DEFAULT_DIFF_OPTIONS: DiffOptions = Object.freeze({
     unicodeNormalize: true,
   },
   content: {
-    mode: 'checksum',
+    mode: 'off',
     skipWhenAttributesMatch: true,
     overrideAttributesResult: true,
   },
@@ -83,9 +83,32 @@ export function mergeDiffOptions(
  * the full options surface is wired through everywhere.
  */
 export function diffOptionsFromMode(mode: CompareMode): DiffOptions {
-  const content: ContentCompareMode =
-    mode === 'thorough' ? 'checksum' : mode === 'binary' ? 'binary' : 'off';
-  return mergeDiffOptions({ content: { mode: content } });
+  return mergeDiffOptions({ content: { mode: contentModeFor(mode) } });
+}
+
+function contentModeFor(mode: CompareMode): ContentCompareMode {
+  return mode === 'thorough' ? 'checksum' : mode === 'binary' ? 'binary' : 'off';
+}
+
+/** The {@link CompareMode} preset that describes what `options` will do. */
+export function compareModeOf(options: DiffOptions): CompareMode {
+  switch (options.content.mode) {
+    case 'off':
+      return 'quick';
+    case 'binary':
+      return 'binary';
+    default:
+      return 'thorough';
+  }
+}
+
+/**
+ * Make `options` agree with `mode`, leaving every other setting alone.
+ * Returns the same object when they already agree.
+ */
+export function withCompareMode(options: DiffOptions, mode: CompareMode): DiffOptions {
+  if (compareModeOf(options) === mode) return options;
+  return { ...options, content: { ...options.content, mode: contentModeFor(mode) } };
 }
 
 /** Return a fresh, fully-independent copy of `o`. */

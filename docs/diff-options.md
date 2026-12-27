@@ -51,7 +51,7 @@ interface DiffOptions {
 | pairing     | `caseSensitive`             | `true`       |
 |             | `ignoreExtension`           | `false`      |
 |             | `unicodeNormalize`          | `true`       |
-| content     | `mode`                      | `'checksum'` |
+| content     | `mode`                      | `'off'`      |
 |             | `skipWhenAttributesMatch`   | `true`       |
 |             | `overrideAttributesResult`  | `true`       |
 
@@ -60,6 +60,10 @@ defaults. `cloneDiffOptions(o)` returns a fully-independent mutable
 copy. `diffOptionsFromMode(mode)` derives a `DiffOptions` from the
 coarse `CompareMode` preset (`'quick'` → `content.mode: 'off'`,
 `'thorough'` → `'checksum'`, `'binary'` → `'binary'`).
+
+The toolbar's mode and `content.mode` are the same choice. The session store
+keeps them in sync, so changing one updates the other (`'rules'` shows as
+`'thorough'`). If a saved session disagrees with itself, its `mode` wins.
 
 ## Pairing semantics
 

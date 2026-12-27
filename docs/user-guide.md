@@ -70,6 +70,10 @@ single path becomes the left side.
 | `--right`  | yes\*    | —        | Right-hand path. Relative paths resolve against `cwd`.       |
 | `--mode`   | no       | `quick`  | Compare algorithm: `quick`, `thorough`, or `binary`.         |
 
+`quick` compares size and modified time only, so files with the same contents
+but different dates show as newer. `thorough` and `binary` also read contents
+when the sizes match but the dates differ.
+
 \* Both `--left` and `--right` must be provided together, or neither.
 
 Both `--flag value` and `--flag=value` forms work. Unknown flags are

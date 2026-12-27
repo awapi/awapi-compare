@@ -11,7 +11,7 @@ import {
   type Rule,
 } from '@awapi/shared';
 
-import { FS_ERROR_EXTERNAL_MODIFICATION, FS_ERROR_FILE_TOO_LARGE, FsCodedError, FsService, type FsIo } from './fsService.js';
+import { FS_ERROR_EXTERNAL_MODIFICATION, FS_ERROR_FILE_TOO_LARGE, FsCodedError, FsService, SCAN_PROGRESS_INTERVAL_MS, type FsIo } from './fsService.js';
 import { HashService } from './hashService.js';
 
 function makeFs(tree: Record<string, string | null>): unknown {
@@ -126,7 +126,7 @@ describe('FsService.scan', () => {
         rightRoot: '/r',
         mode: 'thorough',
         diffOptions: mergeDiffOptions({
-          content: { skipWhenAttributesMatch: false },
+          content: { mode: 'checksum', skipWhenAttributesMatch: false },
         }),
       }),
     );
@@ -163,13 +163,40 @@ describe('FsService.scan', () => {
     expect(paths).not.toContain('drop.log');
   });
 
-  it('emits scan-progress events for each kept entry', async () => {
-    const fs = makeFs({ '/l/a': 'x', '/l/b': 'y', '/r/a': 'x' });
-    const s = svc(fs);
-    const listener = vi.fn();
-    s.onScanProgress(listener);
+  it('rate-limits scan-progress events and finishes with the full count', async () => {
+    const fs = makeFs({ '/l/a': 'x', '/l/b': 'y', '/l/c': 'z', '/r/a': 'x' });
+    const s = new FsService({ scannerOptions: { fs: fs as never }, now: () => 0 });
+    const seen: number[] = [];
+    s.onScanProgress((p) => seen.push(p.scanned));
     await s.scan(req({ leftRoot: '/l', rightRoot: '/r' }));
-    expect(listener).toHaveBeenCalledTimes(3);
+    expect(seen).toEqual([1, 4]);
+  });
+
+  it('emits again once the progress interval has passed', async () => {
+    const fs = makeFs({ '/l/a': 'x', '/l/b': 'y', '/r/a': 'x' });
+    let t = 0;
+    const s = new FsService({
+      scannerOptions: { fs: fs as never },
+      now: () => (t += SCAN_PROGRESS_INTERVAL_MS),
+    });
+    const seen: number[] = [];
+    s.onScanProgress((p) => seen.push(p.scanned));
+    await s.scan(req({ leftRoot: '/l', rightRoot: '/r' }));
+    expect(seen).toEqual([1, 2, 3]);
+  });
+
+  it('does not read contents with the default options', async () => {
+    const fs = makeFs({ '/l/a': 'x', '/r/a': 'y' });
+    const vol = fs as InstanceType<typeof Volume>;
+    vol.utimesSync('/l/a', 1000, 1000);
+    vol.utimesSync('/r/a', 2000, 2000);
+    const hash = { hash: vi.fn() } as unknown as HashService;
+    const s = new FsService({ scannerOptions: { fs: fs as never }, hash });
+    const r = await s.scan(
+      req({ leftRoot: '/l', rightRoot: '/r', diffOptions: mergeDiffOptions() }),
+    );
+    expect(r.pairs[0]?.status).toBe('newer-right');
+    expect(hash.hash).not.toHaveBeenCalled();
   });
 
   it('stops a cancelled scan and reports cancelled with no pairs', async () => {
