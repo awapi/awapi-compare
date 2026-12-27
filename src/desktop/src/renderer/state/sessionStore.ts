@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import {
   DEFAULT_DIFF_OPTIONS,
   cloneDiffOptions,
+  compareModeOf,
+  withCompareMode,
   type ComparedPair,
   type CompareMode,
   type DiffOptions,
@@ -121,6 +123,11 @@ export function createSessionStore(options: CreateSessionStoreOptions = {}) {
     ...createEmptySnapshot(generateId, now),
     ...initial,
   };
+  if (initial?.mode === undefined && initial?.diffOptions !== undefined) {
+    base.mode = compareModeOf(base.diffOptions);
+  } else {
+    base.diffOptions = withCompareMode(base.diffOptions, base.mode);
+  }
 
   return create<SessionState>((set, get) => ({
     ...base,
@@ -135,9 +142,19 @@ export function createSessionStore(options: CreateSessionStoreOptions = {}) {
       set({ leftRoot: value, pairs: [], selectedPath: null, updatedAt: now() }),
     setRightRoot: (value) =>
       set({ rightRoot: value, pairs: [], selectedPath: null, updatedAt: now() }),
-    setMode: (mode) => set({ mode, pairs: [], selectedPath: null, updatedAt: now() }),
+    // `mode` and `diffOptions.content.mode` describe the same choice, so
+    // each setter updates both.
+    setMode: (mode) =>
+      set((s) => ({
+        mode,
+        diffOptions: withCompareMode(s.diffOptions, mode),
+        pairs: [],
+        selectedPath: null,
+        updatedAt: now(),
+      })),
     setRules: (rules) => set({ rules, updatedAt: now() }),
-    setDiffOptions: (diffOptions) => set({ diffOptions, updatedAt: now() }),
+    setDiffOptions: (diffOptions) =>
+      set({ diffOptions, mode: compareModeOf(diffOptions), updatedAt: now() }),
     setName: (name) => set({ name, updatedAt: now() }),
     setPairs: (pairs) => set({ pairs, selectedPath: null }),
     setScanning: (scanning) => set({ scanning }),
@@ -164,6 +181,8 @@ export function createSessionStore(options: CreateSessionStoreOptions = {}) {
       set({
         name: undefined,
         ...snapshot,
+        // Older sessions could say "quick" while still hashing contents.
+        diffOptions: withCompareMode(snapshot.diffOptions, snapshot.mode),
         pairs: [],
         progress: null,
         scanning: false,

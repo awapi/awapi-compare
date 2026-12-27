@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import type { ComparedPair } from '@awapi/shared';
 import { getPalette, statusLabel } from '../theme.js';
@@ -62,8 +62,10 @@ const INDENT_PX = 16;
  * Pairs are arranged into a directory tree so
  * folders contain their children rather than every file appearing as a
  * flat list. Expansion state is tracked locally by relPath.
+ *
+ * Memoised so scan progress updates in the parent don't redraw the table.
  */
-export function DiffTable(props: DiffTableProps): JSX.Element {
+export const DiffTable = memo(function DiffTable(props: DiffTableProps): JSX.Element {
   const { pairs, selectedPaths, theme, onSelectionChange, onActivate, onContextMenu } = props;
   const palette = getPalette(theme);
   const parentRef = useRef<HTMLDivElement>(null);
@@ -370,7 +372,7 @@ export function DiffTable(props: DiffTableProps): JSX.Element {
       </div>
     </div>
   );
-}
+});
 
 interface TreeCellLeadProps {
   indent: number;

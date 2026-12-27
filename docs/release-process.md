@@ -7,7 +7,8 @@
 3. Run `just release X.Y.Z`. This bumps versions, commits, tags, and
    pushes — CI picks up the tag, builds installers on all three OSes and
    uploads them to a **draft** GitHub Release. Don't bump versions by hand.
-4. Review the draft, then run `just publish X.Y.Z`. Installed apps only see
+4. Review the draft, then run `just publish X.Y.Z` (needs the GitHub CLI), or
+   open it on the Releases page and click **Publish release**. Installed apps only see
    published releases.
 
 AI agents follow the [`release` skill](../.agents/skills/release/SKILL.md),

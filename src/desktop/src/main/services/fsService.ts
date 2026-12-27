@@ -33,6 +33,9 @@ import { compileRules, evaluate, excludesWholeFolder } from './ruleMatcher.js';
 import type { ScannerOptions } from './scanner.js';
 import { scan as scanTree } from './scanner.js';
 
+/** Shortest gap between two progress events of one scan. */
+export const SCAN_PROGRESS_INTERVAL_MS = 100;
+
 export type ScanProgressListener = (progress: ScanProgress) => void;
 
 /**
@@ -120,6 +123,8 @@ export interface FsServiceDeps {
   io?: FsIo;
   /** Moves an entry to the Trash / Recycle Bin (`shell.trashItem`). */
   trash?: (path: string) => Promise<void>;
+  /** Monotonic clock in ms, used to rate-limit scan progress. Defaults to `performance.now`. */
+  now?: () => number;
 }
 
 /**
@@ -170,9 +175,17 @@ export class FsService {
     const leftSide = newSide();
     const rightSide = newSide();
 
+    // One event per entry would flood the renderer on large folders.
+    const now = this.deps.now ?? (() => performance.now());
     let scanned = 0;
+    let reported = 0;
+    let lastEmit = -Infinity;
     const emitProgress = (currentPath?: string): void => {
       scanned += 1;
+      const t = now();
+      if (t - lastEmit < SCAN_PROGRESS_INTERVAL_MS) return;
+      lastEmit = t;
+      reported = scanned;
       this.emitScanProgress({ scanned, currentPath });
     };
 
@@ -194,6 +207,7 @@ export class FsService {
     ]);
 
     if (signal.aborted) return cancelledResult();
+    if (reported < scanned) this.emitScanProgress({ scanned });
 
     const leftErrors = new ScanErrors('left', leftSide.errors, diffOptions.pairing);
     const rightErrors = new ScanErrors('right', rightSide.errors, diffOptions.pairing);

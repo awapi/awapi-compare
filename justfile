@@ -30,39 +30,8 @@ clean:
 #   just dev ./left ./right [mode]
 #   just dev "" ""               # start with no preloaded session
 # `mode` defaults to "quick" (one of: quick | thorough | binary).
-dev left="samples/folderA" right="samples/folderB" mode="quick":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    # The desktop app imports from the @awapi/shared
-    # workspace package via its published `exports` (e.g.
-    # `dist/index.js`). Vite (and electron-vite's SSR pre-bundle of the
-    # main process) resolves those *before* it starts watching, so if
-    # the dist folders are missing — typically right after a fresh
-    # clone or `just clean` — dev fails with:
-    #   [commonjs--resolver] Failed to resolve entry for package "@awapi/shared"
-    # Build the dependency packages on demand (no-op when up to date)
-    # so `just dev` "just works" without a separate `just build`.
-    if [[ ! -f src/shared/dist/index.js ]]; then
-        echo "==> First-run setup: building workspace libraries (@awapi/shared)..." >&2
-        pnpm --filter @awapi/shared build
-    fi
-    # Resolve paths against the repo root (where `just` was invoked) so
-    # they don't get re-resolved against `src/desktop` once pnpm cd's
-    # into the desktop workspace. Skip resolution when an empty string
-    # was passed (the documented "no preloaded session" form).
-    abspath() {
-        if [[ -z "$1" ]]; then
-            echo ""
-        elif [[ "$1" = /* ]]; then
-            echo "$1"
-        else
-            echo "$(cd "$(dirname "$1")" 2>/dev/null && pwd)/$(basename "$1")"
-        fi
-    }
-    AWAPI_LEFT="$(abspath "{{left}}")" \
-    AWAPI_RIGHT="$(abspath "{{right}}")" \
-    AWAPI_MODE="{{mode}}" \
-        pnpm --filter @awapi/desktop dev
+dev $AWAPI_LEFT="samples/folderA" $AWAPI_RIGHT="samples/folderB" $AWAPI_MODE="quick":
+    pnpm exec tsx scripts/dev.ts
 
 # ---- quality ------------------------------------------------------------
 
@@ -204,24 +173,24 @@ release version mode="draft":
     git push origin v{{version}}
     @echo ""
     @echo "✓ Tag pushed. GitHub Actions is now building and uploading to a draft release."
-    @if [ "{{mode}}" = "publish" ]; then \
-        command -v gh >/dev/null 2>&1 || { echo "gh CLI not found. Install with: brew install gh"; exit 1; }; \
-        echo "Waiting for the release workflow to finish before publishing..."; \
-        sleep 15; \
-        gh run watch --exit-status $(gh run list --workflow='Release' --limit 1 --json databaseId --jq '.[0].databaseId') || { echo "Workflow failed — draft left in place for inspection."; exit 1; }; \
-        echo "Publishing draft release v{{version}}..."; \
-        gh release edit v{{version}} --draft=false --latest; \
-        echo "✓ v{{version}} is now the latest release."; \
-        echo "  https://github.com/awapi/awapi-compare/releases/tag/v{{version}}"; \
-    else \
-        echo "  Draft will remain a draft. Publish later with: just publish {{version}}"; \
-    fi
+    @{{ if mode == "publish" { "just _publish-when-built " + version } else { "echo 'Draft will remain a draft. Publish later with: just publish " + version + "'" } }}
+
+# Wait for the release workflow of `version`, then publish its draft.
+_publish-when-built version:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    command -v gh >/dev/null 2>&1 || { echo "GitHub CLI not found. Install gh, then run: just publish {{version}}"; exit 1; }
+    echo "Waiting for the release workflow to finish before publishing..."
+    sleep 15
+    run="$(gh run list --workflow=Release --branch "v{{version}}" --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+    [[ -n "$run" ]] || { echo "No Release run found for v{{version}}. Draft left in place."; exit 1; }
+    gh run watch --exit-status "$run" || { echo "Workflow failed. Draft left in place for inspection."; exit 1; }
+    just publish {{version}}
 
 # Promote an existing draft GitHub Release to published + mark it as the
 # latest release. This is what makes the in-app update notifier see it.
 # Requires the GitHub CLI (`brew install gh` and `gh auth login`).
 publish version:
-    @command -v gh >/dev/null 2>&1 || { echo "gh CLI not found. Install with: brew install gh"; exit 1; }
     @echo "Publishing draft release v{{version}}..."
     gh release edit v{{version}} --draft=false --latest
     @echo "✓ v{{version}} is now the latest release."

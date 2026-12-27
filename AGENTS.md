@@ -42,11 +42,25 @@ does not load them automatically, open the file before starting that task.
   `AWAPI_*` variables.
 - [`release`](.agents/skills/release/SKILL.md) — versioning and releases.
 
+### Releases and version bumps
+
+"Release", "ship", "cut a version" and "bump the version" all mean the same
+thing here: **a new release on GitHub**, never a local build or install.
+
+- Open `.agents/skills/release/SKILL.md` and follow it, even if your tool did
+  not load it.
+- `just release X.Y.Z` bumps the version, commits, tags and pushes; GitHub
+  Actions builds the installers. Never bump versions by hand.
+- The request is the approval to do that. Pick the version, say which one, and
+  go. Do not add local installer tests or other work the user did not ask for.
+- Publishing the finished draft still needs the user's yes.
+
 ### Adding or changing a skill (all tools)
 
 `.agents/skills/` is the only place for real skill files. `.claude/skills/`
 contains symlinks to them, so an edit made through either path reaches every
-tool.
+tool. On Windows without symlink support they are checked out as small text
+files and are not loaded, so open the files in `.agents/skills/` yourself.
 
 1. Create or edit `.agents/skills/<name>/SKILL.md`. Do this even if your tool
    defaults to `.claude/skills/` or `.github/skills/`.
@@ -116,7 +130,8 @@ Outstanding work is tracked in [`todo/plan.md`](todo/plan.md).
 
 ## Commits & PRs
 
-- Commit, push, tag or publish only when the user asks.
+- Commit, push, tag or publish only when the user asks. Asking for a release
+  or a version bump covers the commit, push and tag it needs.
 - **Conventional Commits** (`feat:`, `fix:`, `chore:`, `docs:`,
   `test:`, `refactor:`, `plan:`).
 - Every PR must pass `just lint`, `just typecheck`, `just test` before

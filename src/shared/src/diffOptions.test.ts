@@ -5,9 +5,11 @@ import {
   DEFAULT_MTIME_TOLERANCE_SECONDS,
   ONE_HOUR_MS,
   cloneDiffOptions,
+  compareModeOf,
   diffOptionsFromMode,
   mergeDiffOptions,
   mtimeDeltaWithinTolerance,
+  withCompareMode,
 } from './diffOptions.js';
 
 describe('DEFAULT_DIFF_OPTIONS', () => {
@@ -23,7 +25,7 @@ describe('DEFAULT_DIFF_OPTIONS', () => {
         },
       },
       pairing: { caseSensitive: true, ignoreExtension: false, unicodeNormalize: true },
-      content: { mode: 'checksum', skipWhenAttributesMatch: true, overrideAttributesResult: true },
+      content: { mode: 'off', skipWhenAttributesMatch: true, overrideAttributesResult: true },
     });
   });
 
@@ -47,14 +49,14 @@ describe('mergeDiffOptions', () => {
     const merged = mergeDiffOptions({
       attributes: { mtime: { toleranceSeconds: 5 } },
       pairing: { caseSensitive: false },
-      content: { mode: 'off' },
+      content: { mode: 'binary' },
     });
     expect(merged.attributes.size).toBe(true);
     expect(merged.attributes.mtime.toleranceSeconds).toBe(5);
     expect(merged.attributes.mtime.enabled).toBe(true);
     expect(merged.pairing.caseSensitive).toBe(false);
     expect(merged.pairing.unicodeNormalize).toBe(true);
-    expect(merged.content.mode).toBe('off');
+    expect(merged.content.mode).toBe('binary');
     expect(merged.content.overrideAttributesResult).toBe(true);
   });
 
@@ -78,6 +80,36 @@ describe('diffOptionsFromMode', () => {
     const o = diffOptionsFromMode('quick');
     expect(o.attributes).toEqual(DEFAULT_DIFF_OPTIONS.attributes);
     expect(o.pairing).toEqual(DEFAULT_DIFF_OPTIONS.pairing);
+  });
+});
+
+describe('compareModeOf', () => {
+  it.each([
+    ['off', 'quick'],
+    ['checksum', 'thorough'],
+    ['rules', 'thorough'],
+    ['binary', 'binary'],
+  ] as const)('maps content.mode %s → %s', (content, expected) => {
+    expect(compareModeOf(mergeDiffOptions({ content: { mode: content } }))).toBe(expected);
+  });
+});
+
+describe('withCompareMode', () => {
+  it('changes only the content mode', () => {
+    const o = mergeDiffOptions({
+      attributes: { size: false },
+      content: { mode: 'checksum', skipWhenAttributesMatch: false },
+    });
+    expect(withCompareMode(o, 'quick')).toEqual({
+      ...o,
+      content: { ...o.content, mode: 'off' },
+    });
+    expect(o.content.mode).toBe('checksum');
+  });
+
+  it('returns the same object when the mode already matches', () => {
+    const o = mergeDiffOptions({ content: { mode: 'rules' } });
+    expect(withCompareMode(o, 'thorough')).toBe(o);
   });
 });
 
