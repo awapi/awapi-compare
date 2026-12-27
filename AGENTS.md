@@ -132,6 +132,8 @@ Outstanding work is tracked in [`todo/plan.md`](todo/plan.md).
 
 - Commit, push, tag or publish only when the user asks. Asking for a release
   or a version bump covers the commit, push and tag it needs.
+- Create a branch only when the user asks for one. Work on the current
+  branch, even if it is `main`.
 - **Conventional Commits** (`feat:`, `fix:`, `chore:`, `docs:`,
   `test:`, `refactor:`, `plan:`).
 - Every PR must pass `just lint`, `just typecheck`, `just test` before
