@@ -173,24 +173,24 @@ release version mode="draft":
     git push origin v{{version}}
     @echo ""
     @echo "✓ Tag pushed. GitHub Actions is now building and uploading to a draft release."
-    @if [ "{{mode}}" = "publish" ]; then \
-        command -v gh >/dev/null 2>&1 || { echo "gh CLI not found. Install with: brew install gh"; exit 1; }; \
-        echo "Waiting for the release workflow to finish before publishing..."; \
-        sleep 15; \
-        gh run watch --exit-status $(gh run list --workflow='Release' --limit 1 --json databaseId --jq '.[0].databaseId') || { echo "Workflow failed — draft left in place for inspection."; exit 1; }; \
-        echo "Publishing draft release v{{version}}..."; \
-        gh release edit v{{version}} --draft=false --latest; \
-        echo "✓ v{{version}} is now the latest release."; \
-        echo "  https://github.com/awapi/awapi-compare/releases/tag/v{{version}}"; \
-    else \
-        echo "  Draft will remain a draft. Publish later with: just publish {{version}}"; \
-    fi
+    @{{ if mode == "publish" { "just _publish-when-built " + version } else { "echo 'Draft will remain a draft. Publish later with: just publish " + version + "'" } }}
+
+# Wait for the release workflow of `version`, then publish its draft.
+_publish-when-built version:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    command -v gh >/dev/null 2>&1 || { echo "GitHub CLI not found. Install gh, then run: just publish {{version}}"; exit 1; }
+    echo "Waiting for the release workflow to finish before publishing..."
+    sleep 15
+    run="$(gh run list --workflow=Release --branch "v{{version}}" --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+    [[ -n "$run" ]] || { echo "No Release run found for v{{version}}. Draft left in place."; exit 1; }
+    gh run watch --exit-status "$run" || { echo "Workflow failed. Draft left in place for inspection."; exit 1; }
+    just publish {{version}}
 
 # Promote an existing draft GitHub Release to published + mark it as the
 # latest release. This is what makes the in-app update notifier see it.
 # Requires the GitHub CLI (`brew install gh` and `gh auth login`).
 publish version:
-    @command -v gh >/dev/null 2>&1 || { echo "gh CLI not found. Install with: brew install gh"; exit 1; }
     @echo "Publishing draft release v{{version}}..."
     gh release edit v{{version}} --draft=false --latest
     @echo "✓ v{{version}} is now the latest release."
