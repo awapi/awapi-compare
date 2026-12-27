@@ -30,39 +30,8 @@ clean:
 #   just dev ./left ./right [mode]
 #   just dev "" ""               # start with no preloaded session
 # `mode` defaults to "quick" (one of: quick | thorough | binary).
-dev left="samples/folderA" right="samples/folderB" mode="quick":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    # The desktop app imports from the @awapi/shared
-    # workspace package via its published `exports` (e.g.
-    # `dist/index.js`). Vite (and electron-vite's SSR pre-bundle of the
-    # main process) resolves those *before* it starts watching, so if
-    # the dist folders are missing — typically right after a fresh
-    # clone or `just clean` — dev fails with:
-    #   [commonjs--resolver] Failed to resolve entry for package "@awapi/shared"
-    # Build the dependency packages on demand (no-op when up to date)
-    # so `just dev` "just works" without a separate `just build`.
-    if [[ ! -f src/shared/dist/index.js ]]; then
-        echo "==> First-run setup: building workspace libraries (@awapi/shared)..." >&2
-        pnpm --filter @awapi/shared build
-    fi
-    # Resolve paths against the repo root (where `just` was invoked) so
-    # they don't get re-resolved against `src/desktop` once pnpm cd's
-    # into the desktop workspace. Skip resolution when an empty string
-    # was passed (the documented "no preloaded session" form).
-    abspath() {
-        if [[ -z "$1" ]]; then
-            echo ""
-        elif [[ "$1" = /* ]]; then
-            echo "$1"
-        else
-            echo "$(cd "$(dirname "$1")" 2>/dev/null && pwd)/$(basename "$1")"
-        fi
-    }
-    AWAPI_LEFT="$(abspath "{{left}}")" \
-    AWAPI_RIGHT="$(abspath "{{right}}")" \
-    AWAPI_MODE="{{mode}}" \
-        pnpm --filter @awapi/desktop dev
+dev $AWAPI_LEFT="samples/folderA" $AWAPI_RIGHT="samples/folderB" $AWAPI_MODE="quick":
+    pnpm exec tsx scripts/dev.ts
 
 # ---- quality ------------------------------------------------------------
 
