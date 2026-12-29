@@ -1,4 +1,8 @@
-import { disposeSessionStore } from './sessionRegistry.js';
+import {
+  disposeSessionStore,
+  setDefaultDiffOptionsProvider,
+} from './sessionRegistry.js';
+import { createDiffOptionsDefaultsStore } from './diffOptionsDefaultsStore.js';
 import { createPreferencesStore } from './preferencesStore.js';
 import { createRecentsStore } from './recentsStore.js';
 import { createRulesStore } from './rulesStore.js';
@@ -21,6 +25,9 @@ export const useWorkspaceStore = createWorkspaceStore({
     }
   },
 });
+
+export const useDiffOptionsDefaultsStore = createDiffOptionsDefaultsStore();
+setDefaultDiffOptionsProvider(() => useDiffOptionsDefaultsStore.getState().defaults);
 
 export const useThemeStore = createThemeStore();
 export const useRulesStore = createRulesStore();

@@ -12,6 +12,7 @@ import { Tabs } from './components/Tabs.js';
 import { RulesEditor, type RulesScope } from './components/RulesEditor.js';
 import { UpdateCheckDialog } from './components/UpdateCheckDialog.js';
 import {
+  useDiffOptionsDefaultsStore,
   usePreferencesStore,
   useRulesStore,
   useThemeStore,
@@ -49,6 +50,8 @@ export function App(): JSX.Element {
   const [saveSessionOpen, setSaveSessionOpen] = useState(false);
   const [saveSessionInitialName, setSaveSessionInitialName] = useState('');
 
+  const defaultDiffOptions = useDiffOptionsDefaultsStore((s) => s.defaults);
+  const setDefaultDiffOptions = useDiffOptionsDefaultsStore((s) => s.setDefaults);
   const confirmOverwriteOnCopy = usePreferencesStore(
     (s) => s.confirmOverwriteOnCopy,
   );
@@ -61,8 +64,6 @@ export function App(): JSX.Element {
     void startupUpdateCheck({
       enabled: usePreferencesStore.getState().checkForUpdates,
       api: window.awapi,
-      storage: window.localStorage,
-      now: Date.now(),
     }).then(
       (result) => {
         if (result) setUpdateCheckResult(result);
@@ -473,8 +474,12 @@ export function App(): JSX.Element {
       {diffOptionsOpen ? (
         <DiffOptionsDialog
           value={getActiveDiffOptions()}
-          onSave={(next) => {
+          savedDefaults={defaultDiffOptions}
+          onSave={(next, scope) => {
             setActiveDiffOptions(next);
+            if (scope === 'defaults') {
+              setDefaultDiffOptions(next);
+            }
             setDiffOptionsOpen(false);
           }}
           onClose={() => setDiffOptionsOpen(false)}

@@ -3,7 +3,9 @@ import {
   DEFAULT_TEXT_COMPARE_OPTIONS,
   MAX_IGNORE_PATTERNS,
   classifyHunks,
+  compareLineEndings,
   compileIgnorePatterns,
+  formatEolLabel,
   hasSoftIgnores,
   hunkIndexAtLine,
   hunkRevealLine,
@@ -13,6 +15,7 @@ import {
   normalizeLines,
   parsePatternText,
   resolveBaseIndex,
+  resolveSideEol,
   sanitizeTextCompareOptions,
   stepHunk,
   summarizeHunks,
@@ -48,11 +51,15 @@ describe('sanitizeTextCompareOptions', () => {
   it('keeps valid fields and falls back per-field for invalid ones', () => {
     const out = sanitizeTextCompareOptions({
       ignoreCase: true,
+      ignoreBlankLines: true,
+      ignoreLineEndings: false,
       ignoreTrimWhitespace: 'yes',
       wordWrap: true,
       ignorePatterns: ['a', '', 7, 'b'],
     });
     expect(out.ignoreCase).toBe(true);
+    expect(out.ignoreBlankLines).toBe(true);
+    expect(out.ignoreLineEndings).toBe(false);
     expect(out.ignoreTrimWhitespace).toBe(DEFAULT_TEXT_COMPARE_OPTIONS.ignoreTrimWhitespace);
     expect(out.wordWrap).toBe(true);
     expect(out.ignorePatterns).toEqual(['a', 'b']);
@@ -88,6 +95,7 @@ describe('patterns', () => {
     expect(hasSoftIgnores(opts())).toBe(false);
     expect(hasSoftIgnores(opts({ ignoreCase: true }))).toBe(true);
     expect(hasSoftIgnores(opts({ ignoreAllWhitespace: true }))).toBe(true);
+    expect(hasSoftIgnores(opts({ ignoreBlankLines: true }))).toBe(true);
     expect(hasSoftIgnores(opts({ ignorePatterns: ['x'] }))).toBe(true);
   });
 });
@@ -173,15 +181,23 @@ describe('classifyHunks', () => {
     expect(important?.ignored).toBe(false);
   });
 
-  it('does not ignore a blank-line insertion by line-count mismatch', () => {
-    const read = readerFor(['a'], ['a', '']);
-    const [h] = classifyHunks(
-      [hunk([1, 0], [2, 2])],
+  it('does not ignore a blank-line insertion by line-count mismatch unless ignoreBlankLines is on', () => {
+    const read = readerFor(['a'], ['a', '', '   ']);
+    const [important] = classifyHunks(
+      [hunk([1, 0], [2, 3])],
       read,
       opts({ ignoreAllWhitespace: true }),
       [],
     );
-    expect(h?.ignored).toBe(false);
+    expect(important?.ignored).toBe(false);
+
+    const [ignored] = classifyHunks(
+      [hunk([1, 0], [2, 3])],
+      read,
+      opts({ ignoreBlankLines: true }),
+      [],
+    );
+    expect(ignored?.ignored).toBe(true);
   });
 
   it('supports ignoring regex-defined text such as timestamps', () => {
@@ -267,5 +283,36 @@ describe('navigation helpers', () => {
 
   it('summarises counts', () => {
     expect(summarizeHunks(mk([false, true, true]))).toEqual({ important: 1, ignored: 2 });
+  });
+});
+
+describe('line-ending comparison helpers', () => {
+  it('resolves raw cr / mixed / none until overridden', () => {
+    expect(resolveSideEol('lf', null, false)).toBe('none');
+    expect(resolveSideEol('lf', 'single line', false)).toBe('none');
+    expect(resolveSideEol('lf', 'a\rb', false)).toBe('cr');
+    expect(resolveSideEol('lf', 'a\r\nb\nc', false)).toBe('mixed');
+    expect(resolveSideEol('crlf', 'a\r\nb\nc', true)).toBe('crlf');
+    expect(resolveSideEol('crlf', 'a\r\nb', false)).toBe('crlf');
+    expect(resolveSideEol('lf', 'a\nb', false)).toBe('lf');
+  });
+
+  it('compares line endings and ignores single-line sides with none', () => {
+    expect(compareLineEndings('crlf', 'lf')).toEqual({
+      left: 'crlf',
+      right: 'lf',
+      differ: true,
+    });
+    expect(compareLineEndings('lf', 'lf').differ).toBe(false);
+    expect(compareLineEndings('none', 'lf').differ).toBe(false);
+    expect(compareLineEndings('crlf', 'none').differ).toBe(false);
+  });
+
+  it('formats EOL labels for display', () => {
+    expect(formatEolLabel('crlf')).toBe('CRLF');
+    expect(formatEolLabel('lf')).toBe('LF');
+    expect(formatEolLabel('cr')).toBe('CR');
+    expect(formatEolLabel('mixed')).toBe('Mixed');
+    expect(formatEolLabel('none')).toBe('None');
   });
 });

@@ -4,19 +4,32 @@ import type { ChangeEvent, JSX } from 'react';
 import {
   DEFAULT_DIFF_OPTIONS,
   cloneDiffOptions,
+  mergeDiffOptions,
   type ContentCompareMode,
   type DiffOptions,
 } from '@awapi/shared';
 
 export type DiffOptionsTab = 'match' | 'pairing' | 'content' | 'filters' | 'misc';
 
+/** Where saved DiffOptions apply: only this compare tab, or also new-session defaults. */
+export type DiffOptionsScope = 'session' | 'defaults';
+
 export interface DiffOptionsDialogProps {
   /** Current options. The dialog edits a draft and only commits on Save. */
   value: DiffOptions;
-  /** Persist the edited options. */
-  onSave(next: DiffOptions): void;
+  /**
+   * Persist the edited options. `scope` is `'session'` (current tab only)
+   * or `'defaults'` (current tab + default for future new sessions).
+   */
+  onSave(next: DiffOptions, scope: DiffOptionsScope): void;
   /** Close without saving. */
   onClose(): void;
+  /**
+   * Persisted defaults used by new compare sessions. When provided, the
+   * dialog enables promoting unmodified session options to defaults and
+   * offers a "Load saved defaults" button on the Misc tab.
+   */
+  savedDefaults?: DiffOptions;
   /**
    * Optional callback wired to the existing Rules editor. When omitted,
    * the *Filters* tab shows a hint instead of the button.
@@ -38,20 +51,40 @@ const CONTENT_MODES: ReadonlyArray<{ value: ContentCompareMode; label: string; h
   { value: 'off', label: 'Off (attributes only)', hint: 'Never read file contents.' },
   { value: 'checksum', label: 'Checksum (SHA-256)', hint: 'Hash both files; equal hash = identical.' },
   { value: 'binary', label: 'Binary (byte-by-byte)', hint: 'Compare raw bytes.' },
-  { value: 'rules', label: 'Rule-driven', hint: 'Reserved for per-extension content rules.' },
+  {
+    value: 'rules',
+    label: 'Rule-driven',
+    hint: 'Apply text ignores to text files; compare binary files by raw bytes.',
+  },
 ];
 
 export function DiffOptionsDialog(props: DiffOptionsDialogProps): JSX.Element {
-  const { value, onSave, onClose, onOpenRules, initialTab = 'match' } = props;
-  const [draft, setDraft] = useState<DiffOptions>(() => cloneDiffOptions(value));
+  const { value, onSave, onClose, savedDefaults, onOpenRules, initialTab = 'match' } = props;
+  const normalizedValue = useMemo(() => mergeDiffOptions(value), [value]);
+  const normalizedDefaults = useMemo(
+    () => (savedDefaults ? mergeDiffOptions(savedDefaults) : undefined),
+    [savedDefaults],
+  );
+  const [draft, setDraft] = useState<DiffOptions>(() => cloneDiffOptions(normalizedValue));
   const [tab, setTab] = useState<DiffOptionsTab>(initialTab);
+  const [scope, setScope] = useState<DiffOptionsScope>('session');
 
   // Reset the draft if the parent swaps `value` while the dialog is open.
   useEffect(() => {
-    setDraft(cloneDiffOptions(value));
-  }, [value]);
+    setDraft(cloneDiffOptions(normalizedValue));
+  }, [normalizedValue]);
 
-  const dirty = useMemo(() => JSON.stringify(draft) !== JSON.stringify(value), [draft, value]);
+  const dirty = useMemo(
+    () => JSON.stringify(draft) !== JSON.stringify(normalizedValue),
+    [draft, normalizedValue],
+  );
+  const matchesSavedDefaults = useMemo(
+    () =>
+      normalizedDefaults !== undefined &&
+      JSON.stringify(draft) === JSON.stringify(normalizedDefaults),
+    [draft, normalizedDefaults],
+  );
+  const canSave = dirty || (scope === 'defaults' && !matchesSavedDefaults);
 
   const updateAttributes = (patch: Partial<DiffOptions['attributes']>): void => {
     setDraft((d) => ({ ...d, attributes: { ...d.attributes, ...patch } }));
@@ -70,6 +103,9 @@ export function DiffOptionsDialog(props: DiffOptionsDialogProps): JSX.Element {
   };
 
   const resetDefaults = (): void => setDraft(cloneDiffOptions(DEFAULT_DIFF_OPTIONS));
+  const loadSavedDefaults = normalizedDefaults
+    ? (): void => setDraft(cloneDiffOptions(normalizedDefaults))
+    : undefined;
 
   return (
     <div
@@ -131,18 +167,34 @@ export function DiffOptionsDialog(props: DiffOptionsDialogProps): JSX.Element {
             <ContentTab content={draft.content} onChange={updateContent} />
           )}
           {tab === 'filters' && <FiltersTab onOpenRules={onOpenRules} />}
-          {tab === 'misc' && <MiscTab onResetDefaults={resetDefaults} />}
+          {tab === 'misc' && (
+            <MiscTab
+              onResetDefaults={resetDefaults}
+              onLoadSavedDefaults={loadSavedDefaults}
+            />
+          )}
         </div>
 
         <footer className="awapi-modal__footer">
+          <select
+            className="awapi-diffopts__scope"
+            aria-label="Apply scope"
+            value={scope}
+            onChange={(e: ChangeEvent<HTMLSelectElement>) =>
+              setScope(e.target.value as DiffOptionsScope)
+            }
+          >
+            <option value="session">Use for this session only</option>
+            <option value="defaults">Also update defaults for new sessions</option>
+          </select>
           <button type="button" onClick={onClose}>
             Cancel
           </button>
           <button
             type="button"
             className="awapi-button awapi-button--primary"
-            disabled={!dirty}
-            onClick={() => onSave(draft)}
+            disabled={!canSave}
+            onClick={() => onSave(draft, scope)}
           >
             Save
           </button>
@@ -281,6 +333,7 @@ interface ContentTabProps {
 }
 
 function ContentTab({ content, onChange }: ContentTabProps): JSX.Element {
+  const textIgnoresEnabled = content.mode === 'checksum' || content.mode === 'rules';
   return (
     <section className="awapi-diffopts__section">
       <h3>Content comparison</h3>
@@ -328,6 +381,59 @@ function ContentTab({ content, onChange }: ContentTabProps): JSX.Element {
         />
         Let content verdict override attribute verdict
       </label>
+
+      <h4>Text comparison ignores</h4>
+      <p className="awapi-diffopts__hint">
+        {textIgnoresEnabled
+          ? 'Applied to text files only (binary files always compare raw bytes).'
+          : 'Select Checksum or Rule-driven above to ignore text-level differences.'}
+      </p>
+      <fieldset
+        className="awapi-diffopts__sub"
+        disabled={!textIgnoresEnabled}
+        aria-label="Text comparison ignores"
+      >
+        <label className="awapi-diffopts__row">
+          <input
+            type="checkbox"
+            checked={content.ignoreLineEndings}
+            onChange={(e) => onChange({ ignoreLineEndings: e.target.checked })}
+          />
+          Ignore line endings (CRLF / LF / CR)
+        </label>
+        <label className="awapi-diffopts__row">
+          <input
+            type="checkbox"
+            checked={content.ignoreTrimWhitespace}
+            onChange={(e) => onChange({ ignoreTrimWhitespace: e.target.checked })}
+          />
+          Ignore leading / trailing whitespace
+        </label>
+        <label className="awapi-diffopts__row">
+          <input
+            type="checkbox"
+            checked={content.ignoreAllWhitespace}
+            onChange={(e) => onChange({ ignoreAllWhitespace: e.target.checked })}
+          />
+          Ignore all whitespace
+        </label>
+        <label className="awapi-diffopts__row">
+          <input
+            type="checkbox"
+            checked={content.ignoreBlankLines}
+            onChange={(e) => onChange({ ignoreBlankLines: e.target.checked })}
+          />
+          Ignore blank lines
+        </label>
+        <label className="awapi-diffopts__row">
+          <input
+            type="checkbox"
+            checked={content.ignoreCase}
+            onChange={(e) => onChange({ ignoreCase: e.target.checked })}
+          />
+          Ignore letter case
+        </label>
+      </fieldset>
     </section>
   );
 }
@@ -356,16 +462,30 @@ function FiltersTab({ onOpenRules }: { onOpenRules?: () => void }): JSX.Element 
   );
 }
 
-function MiscTab({ onResetDefaults }: { onResetDefaults: () => void }): JSX.Element {
+function MiscTab({
+  onResetDefaults,
+  onLoadSavedDefaults,
+}: {
+  onResetDefaults: () => void;
+  onLoadSavedDefaults?: () => void;
+}): JSX.Element {
   return (
     <section className="awapi-diffopts__section">
       <h3>Misc</h3>
       <p className="awapi-diffopts__hint">
-        Restore every option on every tab to its factory default.
+        Restore every option on every tab to factory defaults, or reload your
+        saved defaults for new sessions.
       </p>
-      <button type="button" onClick={onResetDefaults}>
-        Reset all options to defaults
-      </button>
+      <div className="awapi-diffopts__actions">
+        <button type="button" onClick={onResetDefaults}>
+          Reset all options to defaults
+        </button>
+        {onLoadSavedDefaults ? (
+          <button type="button" onClick={onLoadSavedDefaults}>
+            Load saved session defaults
+          </button>
+        ) : null}
+      </div>
     </section>
   );
 }

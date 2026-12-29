@@ -1004,6 +1004,10 @@ body,
   white-space: nowrap;
 }
 
+.awapi-textdiff__counter--eol-diff {
+  color: var(--awapi-status-different, #e74c3c);
+}
+
 .awapi-textdiff__btn {
   padding: 3px 8px;
   font-size: 12px;
@@ -1102,6 +1106,10 @@ body,
 
 .awapi-textdiff__format-note {
   color: var(--awapi-status-newer-right, #f39c12);
+}
+
+.awapi-textdiff__format-eol--diff {
+  border-color: var(--awapi-status-different, #e74c3c);
 }
 
 /*
@@ -1632,6 +1640,11 @@ body,
   font-size: 13px;
 }
 
+.awapi-diffopts__section h4 {
+  margin: 8px 0 0;
+  font-size: 12px;
+}
+
 .awapi-diffopts__hint {
   margin: 0 0 4px;
   font-size: 11px;
@@ -1678,6 +1691,23 @@ body,
   border: none;
   padding: 0;
   margin: 0;
+}
+
+.awapi-diffopts__scope {
+  margin-inline-end: auto;
+  background: var(--awapi-bg);
+  border: 1px solid var(--awapi-border);
+  color: var(--awapi-text);
+  padding: 3px 6px;
+  font: inherit;
+  font-size: 12px;
+  border-radius: 2px;
+}
+
+.awapi-diffopts__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 /* ---- Open Session dialog -------------------------------------------- */

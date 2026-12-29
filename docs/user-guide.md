@@ -240,13 +240,25 @@ across sessions and shared by all file-diff tabs):
 | **Wrap**           | Wrap long lines.                                                              |
 | **Ignore ▾**       | Choose which differences to ignore (below).                                   |
 
-**Ignore options.** *Leading / trailing whitespace* is on by default.
-You can also ignore *all whitespace*, *letter case*, and any text that
+**Ignore options.** *Line endings (CRLF / LF / CR)* and *Leading / trailing
+whitespace* are on by default. Uncheck *Line endings* to flag differing
+line-ending styles in the status counter and format bar. You can also
+ignore *all whitespace*, *blank lines*, *letter case*, and any text that
 matches one or more regular expressions (one per line, JavaScript
 syntax — e.g. `\d{4}-\d{2}-\d{2}` for dates, `//.*` for line
 comments). A line that is entirely consumed by a pattern is dropped, so
 an inserted comment line can be ignored as a whole. Invalid patterns are
 flagged and skipped.
+
+In **folder compare**, the **Match → Content** tab offers matching
+*Text comparison ignores* (*line endings*, *leading / trailing whitespace*,
+*all whitespace*, *blank lines*, and *letter case*) when content comparison
+is set to **Checksum** or **Rule-driven**. Text files are decoded and
+normalised before hashing so EOL-only or whitespace-only differences match
+even when byte sizes differ; binary files are still compared by raw bytes.
+Use the scope selector at the bottom-left of **Diff options** to apply your
+changes to the current session only or also update the defaults for new
+sessions.
 
 Differences that only differ by ignored text are dimmed, left out of the
 counter and skipped by **Next / Previous**. A changed block that mixes an
@@ -402,6 +414,7 @@ machine.
   replacing destination files. When off, copies proceed silently.
 - **Move deleted items to the Trash / Recycle Bin** — on by default. Turn it
   off for network drives without a Trash; deletes are then permanent.
-- **Check for a new version at startup** — on by default, at most once a day.
-  Windows and AppImage builds can install the update; macOS and `.deb` open
+- **Check for a new version at startup** — on by default; runs asynchronously
+  on launch without delaying startup. Windows and AppImage builds can install
+  the update; macOS and `.deb` open
   the download page.

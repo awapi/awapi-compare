@@ -3,6 +3,7 @@ import {
   DEFAULT_DIFF_OPTIONS,
   cloneDiffOptions,
   compareModeOf,
+  mergeDiffOptions,
   withCompareMode,
   type ComparedPair,
   type CompareMode,
@@ -123,6 +124,7 @@ export function createSessionStore(options: CreateSessionStoreOptions = {}) {
     ...createEmptySnapshot(generateId, now),
     ...initial,
   };
+  base.diffOptions = mergeDiffOptions(base.diffOptions);
   if (initial?.mode === undefined && initial?.diffOptions !== undefined) {
     base.mode = compareModeOf(base.diffOptions);
   } else {
@@ -181,8 +183,9 @@ export function createSessionStore(options: CreateSessionStoreOptions = {}) {
       set({
         name: undefined,
         ...snapshot,
-        // Older sessions could say "quick" while still hashing contents.
-        diffOptions: withCompareMode(snapshot.diffOptions, snapshot.mode),
+        // Older sessions could say "quick" while still hashing contents or
+        // omit newly added diff-option fields.
+        diffOptions: withCompareMode(mergeDiffOptions(snapshot.diffOptions), snapshot.mode),
         pairs: [],
         progress: null,
         scanning: false,

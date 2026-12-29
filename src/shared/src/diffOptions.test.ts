@@ -7,8 +7,10 @@ import {
   cloneDiffOptions,
   compareModeOf,
   diffOptionsFromMode,
+  hasTextContentIgnores,
   mergeDiffOptions,
   mtimeDeltaWithinTolerance,
+  usesTextContentIgnores,
   withCompareMode,
 } from './diffOptions.js';
 
@@ -25,7 +27,16 @@ describe('DEFAULT_DIFF_OPTIONS', () => {
         },
       },
       pairing: { caseSensitive: true, ignoreExtension: false, unicodeNormalize: true },
-      content: { mode: 'off', skipWhenAttributesMatch: true, overrideAttributesResult: true },
+      content: {
+        mode: 'off',
+        skipWhenAttributesMatch: true,
+        overrideAttributesResult: true,
+        ignoreLineEndings: false,
+        ignoreTrimWhitespace: false,
+        ignoreAllWhitespace: false,
+        ignoreBlankLines: false,
+        ignoreCase: false,
+      },
     });
   });
 
@@ -64,6 +75,69 @@ describe('mergeDiffOptions', () => {
     const merged = mergeDiffOptions({ content: { skipWhenAttributesMatch: false } });
     expect(merged.content.mode).toBe(DEFAULT_DIFF_OPTIONS.content.mode);
     expect(merged.content.skipWhenAttributesMatch).toBe(false);
+    expect(merged.content.ignoreLineEndings).toBe(false);
+  });
+
+  it('merges text content ignore flags cleanly', () => {
+    const merged = mergeDiffOptions({
+      content: {
+        mode: 'checksum',
+        ignoreLineEndings: true,
+        ignoreBlankLines: true,
+      },
+    });
+    expect(merged.content.ignoreLineEndings).toBe(true);
+    expect(merged.content.ignoreBlankLines).toBe(true);
+    expect(merged.content.ignoreTrimWhitespace).toBe(false);
+    expect(merged.content.ignoreAllWhitespace).toBe(false);
+    expect(merged.content.ignoreCase).toBe(false);
+  });
+});
+
+describe('hasTextContentIgnores / usesTextContentIgnores', () => {
+  it('detects when any text ignore flag is set', () => {
+    expect(hasTextContentIgnores(DEFAULT_DIFF_OPTIONS.content)).toBe(false);
+    expect(
+      hasTextContentIgnores(mergeDiffOptions({ content: { ignoreLineEndings: true } }).content),
+    ).toBe(true);
+    expect(
+      hasTextContentIgnores(mergeDiffOptions({ content: { ignoreTrimWhitespace: true } }).content),
+    ).toBe(true);
+    expect(
+      hasTextContentIgnores(mergeDiffOptions({ content: { ignoreAllWhitespace: true } }).content),
+    ).toBe(true);
+    expect(
+      hasTextContentIgnores(mergeDiffOptions({ content: { ignoreBlankLines: true } }).content),
+    ).toBe(true);
+    expect(
+      hasTextContentIgnores(mergeDiffOptions({ content: { ignoreCase: true } }).content),
+    ).toBe(true);
+  });
+
+  it('only applies text ignores in checksum and rules modes', () => {
+    expect(
+      usesTextContentIgnores(
+        mergeDiffOptions({ content: { mode: 'off', ignoreLineEndings: true } }).content,
+      ),
+    ).toBe(false);
+    expect(
+      usesTextContentIgnores(
+        mergeDiffOptions({ content: { mode: 'binary', ignoreLineEndings: true } }).content,
+      ),
+    ).toBe(false);
+    expect(
+      usesTextContentIgnores(
+        mergeDiffOptions({ content: { mode: 'checksum', ignoreLineEndings: true } }).content,
+      ),
+    ).toBe(true);
+    expect(
+      usesTextContentIgnores(
+        mergeDiffOptions({ content: { mode: 'rules', ignoreLineEndings: true } }).content,
+      ),
+    ).toBe(true);
+    expect(
+      usesTextContentIgnores(mergeDiffOptions({ content: { mode: 'checksum' } }).content),
+    ).toBe(false);
   });
 });
 

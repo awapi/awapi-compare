@@ -1,4 +1,9 @@
-import type { CompareMode, ContentCompareMode, DiffOptions } from './types.js';
+import type {
+  CompareMode,
+  ContentCompareMode,
+  DiffOptions,
+  TextContentIgnoreOptions,
+} from './types.js';
 
 /**
  * Default mtime equality window. Two seconds matches the precision of
@@ -35,6 +40,11 @@ export const DEFAULT_DIFF_OPTIONS: DiffOptions = Object.freeze({
     mode: 'off',
     skipWhenAttributesMatch: true,
     overrideAttributesResult: true,
+    ignoreLineEndings: false,
+    ignoreTrimWhitespace: false,
+    ignoreAllWhitespace: false,
+    ignoreBlankLines: false,
+    ignoreCase: false,
   },
 }) as DiffOptions;
 
@@ -73,8 +83,41 @@ export function mergeDiffOptions(
         partial.content?.skipWhenAttributesMatch ?? base.content.skipWhenAttributesMatch,
       overrideAttributesResult:
         partial.content?.overrideAttributesResult ?? base.content.overrideAttributesResult,
+      ignoreLineEndings:
+        partial.content?.ignoreLineEndings ?? base.content.ignoreLineEndings,
+      ignoreTrimWhitespace:
+        partial.content?.ignoreTrimWhitespace ?? base.content.ignoreTrimWhitespace,
+      ignoreAllWhitespace:
+        partial.content?.ignoreAllWhitespace ?? base.content.ignoreAllWhitespace,
+      ignoreBlankLines:
+        partial.content?.ignoreBlankLines ?? base.content.ignoreBlankLines,
+      ignoreCase:
+        partial.content?.ignoreCase ?? base.content.ignoreCase,
     },
   };
+}
+
+/** True when any text-normalisation ignore option is turned on. */
+export function hasTextContentIgnores(ignores: TextContentIgnoreOptions): boolean {
+  return (
+    ignores.ignoreLineEndings ||
+    ignores.ignoreTrimWhitespace ||
+    ignores.ignoreAllWhitespace ||
+    ignores.ignoreBlankLines ||
+    ignores.ignoreCase
+  );
+}
+
+/**
+ * True when `content` should apply text-normalisation ignores. Only active
+ * in `'checksum'` and `'rules'` modes — `'off'` never reads content and
+ * `'binary'` always compares raw bytes.
+ */
+export function usesTextContentIgnores(content: DiffOptions['content']): boolean {
+  return (
+    (content.mode === 'checksum' || content.mode === 'rules') &&
+    hasTextContentIgnores(content)
+  );
 }
 
 /**

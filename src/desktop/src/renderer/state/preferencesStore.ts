@@ -18,7 +18,7 @@ export interface Preferences {
   confirmOverwriteOnCopy: boolean;
   /** Delete to the Trash / Recycle Bin instead of permanently. */
   deleteToTrash: boolean;
-  /** Look for a new version at startup (at most once a day). */
+  /** Look for a new version at startup. */
   checkForUpdates: boolean;
 }
 

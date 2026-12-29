@@ -11,13 +11,23 @@
  * editor and skipped by next / previous navigation and the counter.
  */
 
+import { detectEol, type EolKind } from '@awapi/shared';
+
 export interface TextCompareOptions {
   /** Native Monaco option: ignore leading / trailing whitespace changes. */
   ignoreTrimWhitespace: boolean;
   /** Treat lines as equal when they differ only in (any) whitespace. */
   ignoreAllWhitespace: boolean;
+  /** Treat blank-line-only additions/deletions as ignored. */
+  ignoreBlankLines: boolean;
   /** Treat lines as equal when they differ only in letter case. */
   ignoreCase: boolean;
+  /**
+   * Ignore line-ending (CRLF / LF / CR) differences between the two sides.
+   * Defaults to `true` (matching Monaco and Beyond Compare). When `false`,
+   * differing line endings are flagged as an important difference.
+   */
+  ignoreLineEndings: boolean;
   /**
    * JavaScript regular-expression sources. Text matching any of them is
    * removed from each line before comparing ("unimportant text").
@@ -32,7 +42,9 @@ export const DEFAULT_TEXT_COMPARE_OPTIONS: Readonly<TextCompareOptions> = Object
   // Matches Monaco's own default so upgrading does not change results.
   ignoreTrimWhitespace: true,
   ignoreAllWhitespace: false,
+  ignoreBlankLines: false,
   ignoreCase: false,
+  ignoreLineEndings: true,
   ignorePatterns: [],
   sideBySide: true,
   wordWrap: false,
@@ -56,7 +68,9 @@ export function sanitizeTextCompareOptions(raw: unknown): TextCompareOptions {
   return {
     ignoreTrimWhitespace: bool('ignoreTrimWhitespace', d.ignoreTrimWhitespace),
     ignoreAllWhitespace: bool('ignoreAllWhitespace', d.ignoreAllWhitespace),
+    ignoreBlankLines: bool('ignoreBlankLines', d.ignoreBlankLines),
     ignoreCase: bool('ignoreCase', d.ignoreCase),
+    ignoreLineEndings: bool('ignoreLineEndings', d.ignoreLineEndings),
     ignorePatterns: patterns,
     sideBySide: bool('sideBySide', d.sideBySide),
     wordWrap: bool('wordWrap', d.wordWrap),
@@ -99,7 +113,12 @@ export function parsePatternText(text: string): string[] {
 
 /** True when any option beyond Monaco's native whitespace trim is active. */
 export function hasSoftIgnores(options: TextCompareOptions): boolean {
-  return options.ignoreAllWhitespace || options.ignoreCase || options.ignorePatterns.length > 0;
+  return (
+    options.ignoreAllWhitespace ||
+    options.ignoreBlankLines ||
+    options.ignoreCase ||
+    options.ignorePatterns.length > 0
+  );
 }
 
 /**
@@ -108,11 +127,14 @@ export function hasSoftIgnores(options: TextCompareOptions): boolean {
  * - Regex matches are removed from each line first. A line that was
  *   *entirely* consumed by a match (non-blank before, blank after) is
  *   dropped, so an inserted `// comment` line can be ignored wholesale.
+ * - Blank lines are dropped when `ignoreBlankLines` is enabled.
  * - Then case and whitespace folding are applied.
  */
 export function normalizeLines(
   lines: readonly string[],
-  options: Pick<TextCompareOptions, 'ignoreAllWhitespace' | 'ignoreCase'>,
+  options: Pick<TextCompareOptions, 'ignoreAllWhitespace' | 'ignoreCase'> & {
+    ignoreBlankLines?: boolean;
+  },
   regexes: readonly RegExp[],
 ): string[] {
   const out: string[] = [];
@@ -123,6 +145,7 @@ export function normalizeLines(
       next = next.replace(re, '');
     }
     if (next !== line && next.trim() === '' && line.trim() !== '') continue;
+    if (options.ignoreBlankLines && next.trim() === '') continue;
     if (options.ignoreCase) next = next.toLowerCase();
     if (options.ignoreAllWhitespace) next = next.replace(/\s+/g, '');
     out.push(next);
@@ -178,7 +201,11 @@ export function classifyHunks(
   regexes: readonly RegExp[],
 ): ClassifiedHunk[] {
   if (!changes) return [];
-  const soft = options.ignoreAllWhitespace || options.ignoreCase || regexes.length > 0;
+  const soft =
+    options.ignoreAllWhitespace ||
+    options.ignoreBlankLines ||
+    options.ignoreCase ||
+    regexes.length > 0;
   return changes.map((change) => {
     if (!soft) return { change, ignored: false };
     const a = normalizeLines(hunkLines(read, 'original', change), options, regexes);
@@ -299,4 +326,47 @@ export interface TextCompareSummary {
 export function summarizeHunks(hunks: readonly ClassifiedHunk[]): TextCompareSummary {
   const ignored = hunks.filter((h) => h.ignored).length;
   return { important: hunks.length - ignored, ignored };
+}
+
+export interface LineEndingComparison {
+  left: EolKind;
+  right: EolKind;
+  differ: boolean;
+}
+
+/**
+ * Resolve the effective line-ending style of one editor side, preserving
+ * raw `'cr'` / `'mixed'` / `'none'` information until the user explicitly
+ * switches the EOL picker for that side.
+ */
+export function resolveSideEol(
+  modelEol: 'lf' | 'crlf',
+  rawText: string | null,
+  overridden: boolean,
+): EolKind {
+  if (rawText === null) return 'none';
+  const raw = detectEol(rawText);
+  if (raw === 'none') return 'none';
+  if (!overridden && (raw === 'cr' || raw === 'mixed')) return raw;
+  return modelEol;
+}
+
+export function compareLineEndings(left: EolKind, right: EolKind): LineEndingComparison {
+  const differ = left !== 'none' && right !== 'none' && left !== right;
+  return { left, right, differ };
+}
+
+export function formatEolLabel(eol: EolKind): string {
+  switch (eol) {
+    case 'crlf':
+      return 'CRLF';
+    case 'lf':
+      return 'LF';
+    case 'cr':
+      return 'CR';
+    case 'mixed':
+      return 'Mixed';
+    case 'none':
+      return 'None';
+  }
 }

@@ -60,6 +60,7 @@ export class UpdaterService {
     try {
       const res = await this.deps.fetch(GITHUB_API_LATEST, {
         headers: { 'User-Agent': `awapi-compare/${this.deps.currentVersion}` },
+        cache: 'no-store',
       });
       if (!res.ok) return { available: false, error: `GitHub answered with ${res.status}` };
       const data = (await res.json()) as { tag_name?: string; html_url?: string };

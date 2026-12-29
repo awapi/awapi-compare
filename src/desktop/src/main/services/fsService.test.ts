@@ -289,6 +289,119 @@ describe('FsService.scan — DiffOptions pairing', () => {
   });
 });
 
+describe('FsService.scan — text content ignores', () => {
+  it('treats CRLF and LF text files as identical when ignoreLineEndings is enabled', async () => {
+    const fs = makeFs({
+      '/l/a.txt': 'line1\r\nline2\r\n',
+      '/r/a.txt': 'line1\nline2\n',
+    });
+    const r = await svc(fs).scan(
+      req({
+        leftRoot: '/l',
+        rightRoot: '/r',
+        mode: 'thorough',
+        diffOptions: mergeDiffOptions({
+          content: { mode: 'checksum', ignoreLineEndings: true },
+        }),
+      }),
+    );
+    const p = r.pairs.find((x) => x.relPath === 'a.txt');
+    expect(p?.status).toBe('identical');
+    expect(p?.leftHash).toBeDefined();
+    expect(p?.leftHash).toBe(p?.rightHash);
+  });
+
+  it('still reports CRLF vs LF as different when ignoreLineEndings is off', async () => {
+    const fs = makeFs({
+      '/l/a.txt': 'line1\r\nline2\r\n',
+      '/r/a.txt': 'line1\nline2\n',
+    });
+    const r = await svc(fs).scan(
+      req({
+        leftRoot: '/l',
+        rightRoot: '/r',
+        mode: 'thorough',
+        diffOptions: mergeDiffOptions({
+          content: { mode: 'checksum', ignoreLineEndings: false },
+        }),
+      }),
+    );
+    expect(r.pairs.find((x) => x.relPath === 'a.txt')?.status).toBe('different');
+  });
+
+  it('ignores whitespace, blank lines, and case on text files when configured', async () => {
+    const fs = makeFs({
+      '/l/code.ts': '  Const  x = 1 \r\n\r\n  return x;\r\n',
+      '/r/code.ts': 'const x = 1\nreturn x;\n',
+    });
+    const r = await svc(fs).scan(
+      req({
+        leftRoot: '/l',
+        rightRoot: '/r',
+        mode: 'thorough',
+        diffOptions: mergeDiffOptions({
+          content: {
+            mode: 'rules',
+            ignoreLineEndings: true,
+            ignoreAllWhitespace: true,
+            ignoreBlankLines: true,
+            ignoreCase: true,
+          },
+        }),
+      }),
+    );
+    expect(r.pairs.find((x) => x.relPath === 'code.ts')?.status).toBe('identical');
+  });
+
+  it('keeps binary files compared by raw bytes even when text ignores are enabled', async () => {
+    const vol = new Volume();
+    vol.mkdirSync('/l', { recursive: true });
+    vol.mkdirSync('/r', { recursive: true });
+    // Two binary files with different sizes and CRLF vs LF bytes inside.
+    vol.writeFileSync('/l/data.bin', Buffer.from([0x00, 0x01, 0x0d, 0x0a]));
+    vol.writeFileSync('/r/data.bin', Buffer.from([0x00, 0x01, 0x0a]));
+
+    const r = await svc(vol).scan(
+      req({
+        leftRoot: '/l',
+        rightRoot: '/r',
+        mode: 'thorough',
+        diffOptions: mergeDiffOptions({
+          content: { mode: 'checksum', ignoreLineEndings: true },
+        }),
+      }),
+    );
+    const p = r.pairs.find((x) => x.relPath === 'data.bin');
+    expect(p?.status).toBe('different');
+    expect(p?.leftHash).toBeUndefined();
+    expect(p?.rightHash).toBeUndefined();
+  });
+
+  it('reports text vs binary of equal size as different when text ignores are enabled', async () => {
+    const vol = new Volume();
+    vol.mkdirSync('/l', { recursive: true });
+    vol.mkdirSync('/r', { recursive: true });
+    vol.writeFileSync('/l/mix.dat', 'abcd');
+    vol.writeFileSync('/r/mix.dat', Buffer.from([0x00, 0x00, 0x00, 0x00]));
+
+    const r = await svc(vol).scan(
+      req({
+        leftRoot: '/l',
+        rightRoot: '/r',
+        mode: 'thorough',
+        diffOptions: mergeDiffOptions({
+          content: {
+            mode: 'checksum',
+            ignoreLineEndings: true,
+            skipWhenAttributesMatch: false,
+          },
+        }),
+      }),
+    );
+    expect(r.pairs.find((x) => x.relPath === 'mix.dat')?.status).toBe('different');
+  });
+});
+
 describe('FsService.read', () => {
   it('returns the file contents plus size and mtime', async () => {
     const fs = makeFs({ '/x.txt': 'hello' });

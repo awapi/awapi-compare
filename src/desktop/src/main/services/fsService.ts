@@ -4,6 +4,9 @@ import {
   FS_ERROR_FILE_TOO_LARGE,
   MAX_TEXT_FILE_BYTES,
   diffOptionsFromMode,
+  mergeDiffOptions,
+  mtimeDeltaWithinTolerance,
+  usesTextContentIgnores,
   type ComparedPair,
   type DiffOptions,
   type FsCopyRequest,
@@ -26,8 +29,12 @@ import {
 import * as nodeFs from 'node:fs';
 import * as nodePath from 'node:path';
 
-import { classifyPair } from './diffService.js';
-import { HashService } from './hashService.js';
+import { classifyPair, type PairHashes } from './diffService.js';
+import {
+  HashService,
+  type NormalizedHashOptions,
+  type NormalizedHashResult,
+} from './hashService.js';
 import { pairEntries, pairingKey } from './pairing.js';
 import { compileRules, evaluate, excludesWholeFolder } from './ruleMatcher.js';
 import type { ScannerOptions } from './scanner.js';
@@ -165,7 +172,9 @@ export class FsService {
       cancelled: true,
     });
     const compiledRules = compileRules(req.rules);
-    const diffOptions: DiffOptions = req.diffOptions ?? diffOptionsFromMode(req.mode);
+    const diffOptions: DiffOptions = req.diffOptions
+      ? mergeDiffOptions(req.diffOptions)
+      : diffOptionsFromMode(req.mode);
     const options: ScannerOptions = {
       ...this.deps.scannerOptions,
       followSymlinks: req.followSymlinks === true,
@@ -261,38 +270,99 @@ export class FsService {
     // Pair `relPath` is the left's when present, otherwise the right's
     // — matches v0 behaviour and gives the renderer a stable display key.
     const relPath = left?.relPath ?? right?.relPath ?? '';
-    let hashes: { left?: string; right?: string } | undefined;
+    let hashes: PairHashes | undefined;
 
     const wantsContent = diffOptions.content.mode !== 'off';
     const bothFiles =
       !!left && !!right && left.type === 'file' && right.type === 'file';
-    const sizesMatch = bothFiles && left.size === right.size;
+    const sizeEqual =
+      bothFiles && (!diffOptions.attributes.size || left.size === right.size);
+    const mtimeEqual =
+      bothFiles &&
+      mtimeDeltaWithinTolerance(
+        left.mtimeMs,
+        right.mtimeMs,
+        diffOptions.attributes.mtime,
+      );
     // Skip the hash optimisation when attributes already match and the
     // user opted in to short-circuiting (default).
     const attributesAlreadyMatch =
       bothFiles &&
-      sizesMatch &&
-      diffOptions.content.skipWhenAttributesMatch &&
-      // mtime check matches what classifier will compute.
-      Math.abs(left.mtimeMs - right.mtimeMs) <=
-        diffOptions.attributes.mtime.toleranceSeconds * 1000;
+      sizeEqual &&
+      mtimeEqual &&
+      diffOptions.content.skipWhenAttributesMatch;
+    const textIgnores = usesTextContentIgnores(diffOptions.content);
+    const mayMatchAcrossSizes =
+      textIgnores && diffOptions.content.overrideAttributesResult;
 
-    if (bothFiles && wantsContent && sizesMatch && !attributesAlreadyMatch) {
+    if (
+      bothFiles &&
+      wantsContent &&
+      !attributesAlreadyMatch &&
+      (sizeEqual || mayMatchAcrossSizes)
+    ) {
       const hash = this.deps.hash ?? new HashService();
-      const [l, r] = await Promise.all([
-        safeHash(hash, joinAbs(req.leftRoot, left.relPath)),
-        safeHash(hash, joinAbs(req.rightRoot, right.relPath)),
-      ]);
-      if (l.error || r.error) {
-        return {
-          relPath,
-          left,
-          right,
-          status: 'error',
-          error: l.error ?? r.error,
-        };
+      const leftAbs = joinAbs(req.leftRoot, left.relPath);
+      const rightAbs = joinAbs(req.rightRoot, right.relPath);
+      if (textIgnores) {
+        const stopIfBinary = !sizeEqual;
+        const [l, r] = await Promise.all([
+          safeNormalizedHash(hash, leftAbs, {
+            ignores: diffOptions.content,
+            extensionHint: nodePath.extname(left.name),
+            stopIfBinary,
+          }),
+          safeNormalizedHash(hash, rightAbs, {
+            ignores: diffOptions.content,
+            extensionHint: nodePath.extname(right.name),
+            stopIfBinary,
+          }),
+        ]);
+        if (l.error || r.error) {
+          return {
+            relPath,
+            left,
+            right,
+            status: 'error',
+            error: l.error ?? r.error,
+          };
+        }
+        const lv = l.value!;
+        const rv = r.value!;
+        if (
+          lv.isText &&
+          rv.isText &&
+          lv.hash !== undefined &&
+          rv.hash !== undefined
+        ) {
+          hashes = { left: lv.hash, right: rv.hash };
+        } else if (
+          !lv.isText &&
+          !rv.isText &&
+          sizeEqual &&
+          lv.hash !== undefined &&
+          rv.hash !== undefined
+        ) {
+          hashes = { left: lv.hash, right: rv.hash };
+        } else {
+          hashes = { unequal: true };
+        }
+      } else {
+        const [l, r] = await Promise.all([
+          safeHash(hash, leftAbs),
+          safeHash(hash, rightAbs),
+        ]);
+        if (l.error || r.error) {
+          return {
+            relPath,
+            left,
+            right,
+            status: 'error',
+            error: l.error ?? r.error,
+          };
+        }
+        hashes = { left: l.value, right: r.value };
       }
-      hashes = { left: l.value, right: r.value };
     }
 
     const status = classifyPair(left, right, req.mode, hashes, { diffOptions });
@@ -703,6 +773,18 @@ async function safeHash(
 ): Promise<{ value?: string; error?: string }> {
   try {
     return { value: await hash.hash(path) };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+async function safeNormalizedHash(
+  hash: HashService,
+  path: string,
+  opts: NormalizedHashOptions,
+): Promise<{ value?: NormalizedHashResult; error?: string }> {
+  try {
+    return { value: await hash.hashNormalized(path, opts) };
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) };
   }

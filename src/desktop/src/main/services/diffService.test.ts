@@ -137,6 +137,52 @@ describe('classifyPair — thorough / binary mode', () => {
       classifyPair(file(), file(), 'thorough', { left: 'a', right: 'b' }, { diffOptions: opts }),
     ).toBe('identical');
   });
+
+  it('allows matching across different byte sizes when text ignores are active', () => {
+    const opts = mergeDiffOptions({
+      content: { mode: 'checksum', ignoreLineEndings: true },
+    });
+    expect(
+      classifyPair(
+        file({ size: 14, mtimeMs: 1_000 }),
+        file({ size: 12, mtimeMs: 5_000 }),
+        'thorough',
+        { left: 'same-hash', right: 'same-hash' },
+        { diffOptions: opts },
+      ),
+    ).toBe('identical');
+  });
+
+  it('still short-circuits on size mismatch in binary mode even if ignoreLineEndings is set', () => {
+    const opts = mergeDiffOptions({
+      content: { mode: 'binary', ignoreLineEndings: true },
+    });
+    expect(
+      classifyPair(file({ size: 14 }), file({ size: 12 }), 'binary', undefined, {
+        diffOptions: opts,
+      }),
+    ).toBe('different');
+  });
+
+  it('handles hashes.unequal without requiring hash strings', () => {
+    const opts = mergeDiffOptions({
+      content: { mode: 'checksum', ignoreLineEndings: true, skipWhenAttributesMatch: false },
+    });
+    expect(
+      classifyPair(file({ size: 10 }), file({ size: 12 }), 'thorough', { unequal: true }, {
+        diffOptions: opts,
+      }),
+    ).toBe('different');
+    expect(
+      classifyPair(
+        file({ size: 10, mtimeMs: 5_000 }),
+        file({ size: 10, mtimeMs: 1_000 }),
+        'thorough',
+        { unequal: true },
+        { diffOptions: opts },
+      ),
+    ).toBe('newer-left');
+  });
 });
 
 describe('classifyPair — DiffOptions explicit', () => {

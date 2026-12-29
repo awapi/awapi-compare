@@ -99,4 +99,71 @@ describe('<DiffOptionsDialog />', () => {
     await userEvent.click(screen.getByRole('button', { name: /open rules editor/i }));
     expect(onOpenRules).toHaveBeenCalledOnce();
   });
+
+  it('disables text comparison ignores in off and binary modes, and enables them in checksum/rules', async () => {
+    const { onSave } = renderDialog();
+    await userEvent.click(screen.getByRole('tab', { name: 'Content' }));
+
+    const ignoreEol = screen.getByLabelText(/ignore line endings/i);
+    const ignoreBlank = screen.getByLabelText(/ignore blank lines/i);
+    expect(ignoreEol).toBeDisabled();
+    expect(ignoreBlank).toBeDisabled();
+
+    // Binary mode stays raw byte-by-byte, so text ignores remain disabled.
+    await userEvent.click(screen.getByLabelText(/binary \(byte-by-byte\)/i));
+    expect(ignoreEol).toBeDisabled();
+
+    // Checksum mode enables text ignores.
+    await userEvent.click(screen.getByLabelText(/checksum \(sha-256\)/i));
+    expect(ignoreEol).toBeEnabled();
+    await userEvent.click(ignoreEol);
+    await userEvent.click(ignoreBlank);
+    await userEvent.click(screen.getByLabelText(/ignore letter case/i));
+    await userEvent.click(screen.getByRole('button', { name: /^save$/i }));
+
+    expect(onSave).toHaveBeenCalledOnce();
+    const saved = onSave.mock.calls[0]?.[0] as DiffOptions;
+    expect(onSave.mock.calls[0]?.[1]).toBe('session');
+    expect(saved.content.mode).toBe('checksum');
+    expect(saved.content.ignoreLineEndings).toBe(true);
+    expect(saved.content.ignoreBlankLines).toBe(true);
+    expect(saved.content.ignoreCase).toBe(true);
+    expect(saved.content.ignoreTrimWhitespace).toBe(false);
+    expect(saved.content.ignoreAllWhitespace).toBe(false);
+  });
+
+  it('passes scope="defaults" when "Also update defaults for new sessions" is selected', async () => {
+    const customised = mergeDiffOptions({
+      content: { mode: 'checksum', ignoreLineEndings: true },
+    });
+    const { onSave } = renderDialog({
+      value: customised,
+      savedDefaults: DEFAULT_DIFF_OPTIONS,
+    });
+    // Initially unchanged relative to current session → Save disabled.
+    const save = screen.getByRole('button', { name: /^save$/i });
+    expect(save).toBeDisabled();
+
+    // Switching scope to defaults enables Save so current session options can be promoted.
+    await userEvent.selectOptions(screen.getByLabelText(/apply scope/i), 'defaults');
+    expect(save).toBeEnabled();
+    await userEvent.click(save);
+
+    expect(onSave).toHaveBeenCalledWith(customised, 'defaults');
+  });
+
+  it('Misc tab can load saved session defaults into the draft', async () => {
+    const savedDefaults = mergeDiffOptions({
+      content: { mode: 'checksum', ignoreLineEndings: true },
+    });
+    const { onSave } = renderDialog({
+      value: DEFAULT_DIFF_OPTIONS,
+      savedDefaults,
+    });
+    await userEvent.click(screen.getByRole('tab', { name: 'Misc' }));
+    await userEvent.click(screen.getByRole('button', { name: /load saved session defaults/i }));
+    await userEvent.click(screen.getByRole('button', { name: /^save$/i }));
+
+    expect(onSave).toHaveBeenCalledWith(savedDefaults, 'session');
+  });
 });

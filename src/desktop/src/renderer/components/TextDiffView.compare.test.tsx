@@ -421,6 +421,10 @@ describe('<TextDiffView /> view options', () => {
       onResetCompareOptions,
     });
     fireEvent.click(screen.getByRole('button', { name: /^Ignore/ }));
+    fireEvent.click(screen.getByLabelText('Line endings (CRLF / LF / CR)'));
+    expect(onCompareOptionsChange).toHaveBeenCalledWith({ ignoreLineEndings: false });
+    fireEvent.click(screen.getByLabelText('Blank lines'));
+    expect(onCompareOptionsChange).toHaveBeenCalledWith({ ignoreBlankLines: true });
     fireEvent.click(screen.getByLabelText('Letter case'));
     expect(onCompareOptionsChange).toHaveBeenCalledWith({ ignoreCase: true });
     fireEvent.click(screen.getByLabelText('All whitespace'));
@@ -479,6 +483,57 @@ describe('<TextDiffView /> encoding and line endings', () => {
     expect(screen.getByText('mixed line endings')).toBeInTheDocument();
     expect(screen.getByLabelText('Left encoding')).toBeDisabled();
     expect(screen.getByLabelText('Right encoding')).toBeEnabled();
+  });
+
+  it('ignores or flags line-ending differences based on ignoreLineEndings', async () => {
+    const h = makeHarness('a\nb', 'a\nb');
+    h.l.eol = '\r\n';
+    h.r.eol = '\n';
+    const { rerender } = await mount(h, {
+      leftText: 'a\r\nb',
+      rightText: 'a\nb',
+      compareOptions: opts({ ignoreLineEndings: true }),
+    });
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'No important differences · line endings ignored',
+    );
+
+    rerender(
+      <TextDiffView
+        relPath="src/foo.ts"
+        leftText={'a\r\nb'}
+        rightText={'a\nb'}
+        editableLeft
+        editableRight
+        monacoLoader={async () => h.monaco}
+        compareOptions={opts({ ignoreLineEndings: false })}
+      />,
+    );
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'Line endings differ (CRLF vs LF)',
+      ),
+    );
+    expect(screen.getByLabelText('Left line endings')).toHaveClass(
+      'awapi-textdiff__format-eol--diff',
+    );
+
+    // Converting the right side to CRLF clears the EOL difference.
+    fireEvent.change(screen.getByLabelText('Right line endings'), { target: { value: 'crlf' } });
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent('No differences'),
+    );
+  });
+
+  it('ignores blank-line-only hunks when ignoreBlankLines is enabled', async () => {
+    const h = makeHarness('a\nb', 'a\n\nb');
+    await mount(h, {
+      leftText: 'a\nb',
+      rightText: 'a\n\nb',
+      compareOptions: opts({ ignoreBlankLines: true }),
+    });
+    h.fireDiffUpdate([change([1, 0], [2, 2])]);
+    expect(screen.getByRole('status')).toHaveTextContent('No important differences · 1 ignored');
   });
 });
 

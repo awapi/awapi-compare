@@ -10,11 +10,13 @@ import { filterTextLines, type ViewFilter } from '../viewFilter.js';
 import {
   DEFAULT_TEXT_COMPARE_OPTIONS,
   classifyHunks,
+  compareLineEndings,
   compileIgnorePatterns,
   ignoredSpans,
   hunkRevealLine,
   importantPosition,
   resolveBaseIndex,
+  resolveSideEol,
   stepHunk,
   summarizeHunks,
   type ClassifiedHunk,
@@ -658,6 +660,10 @@ export function TextDiffView(props: TextDiffViewProps): JSX.Element {
     left: 'lf',
     right: 'lf',
   });
+  const [eolOverridden, setEolOverridden] = useState<{ left: boolean; right: boolean }>({
+    left: false,
+    right: false,
+  });
   const [hunks, setHunks] = useState<ClassifiedHunk[]>([]);
   const [currentHunk, setCurrentHunk] = useState(-1);
   // Last caret / selection the user made, and in which editor. Drives
@@ -911,11 +917,11 @@ export function TextDiffView(props: TextDiffViewProps): JSX.Element {
   }, [editorState, ignoreTrimWhitespace, sideBySide, wordWrap]);
 
   // Soft-ignore options change which hunks count as important.
-  const { ignoreAllWhitespace, ignoreCase } = compareOptions;
+  const { ignoreAllWhitespace, ignoreBlankLines, ignoreCase } = compareOptions;
   useEffect(() => {
     if (editorState !== 'ready') return;
     recomputeHunks();
-  }, [editorState, ignoreAllWhitespace, ignoreCase, patternsKey, recomputeHunks]);
+  }, [editorState, ignoreAllWhitespace, ignoreBlankLines, ignoreCase, patternsKey, recomputeHunks]);
 
   // Dim the lines of ignored hunks.
   useEffect(() => {
@@ -954,6 +960,7 @@ export function TextDiffView(props: TextDiffViewProps): JSX.Element {
         m.original.setValue(displayLeftText);
         setLeftDirty(false);
       }
+      setEolOverridden((prev) => (prev.left ? { ...prev, left: false } : prev));
     }
     if (displayRightText !== null && displayRightText !== lastSyncedRightRef.current) {
       lastSyncedRightRef.current = displayRightText;
@@ -961,6 +968,7 @@ export function TextDiffView(props: TextDiffViewProps): JSX.Element {
         m.modified.setValue(displayRightText);
         setRightDirty(false);
       }
+      setEolOverridden((prev) => (prev.right ? { ...prev, right: false } : prev));
     }
     refreshEolRef.current();
     // The container size is often 0 while React was still painting
@@ -1052,6 +1060,7 @@ export function TextDiffView(props: TextDiffViewProps): JSX.Element {
     if (!models || !seq) return;
     const model = side === 'left' ? models.original : models.modified;
     model.setEOL?.(next === 'crlf' ? seq.CRLF : seq.LF);
+    setEolOverridden((prev) => (prev[side] ? prev : { ...prev, [side]: true }));
     refreshEolRef.current();
   }, []);
 
@@ -1068,6 +1077,11 @@ export function TextDiffView(props: TextDiffViewProps): JSX.Element {
   );
 
   const summary = summarizeHunks(hunks);
+  const eolComparison = compareLineEndings(
+    resolveSideEol(eol.left, leftText, eolOverridden.left),
+    resolveSideEol(eol.right, rightText, eolOverridden.right),
+  );
+  const flagEolDiff = !compareOptions.ignoreLineEndings && eolComparison.differ;
   const hasCurrent = currentHunk >= 0 && currentHunk < hunks.length;
   const canCopy =
     hasCurrent || (cursor !== null && hunksIntersecting(hunks, cursor.side, cursor.selection).length > 0);
@@ -1130,6 +1144,7 @@ export function TextDiffView(props: TextDiffViewProps): JSX.Element {
         onOptionsChange={(patch) => onCompareOptionsChange?.(patch)}
         onResetOptions={() => onResetCompareOptions?.()}
         summary={summary}
+        eolComparison={eolComparison}
         position={importantPosition(hunks, currentHunk)}
         onNext={() => stepDifference('next')}
         onPrevious={() => stepDifference('previous')}
@@ -1150,6 +1165,7 @@ export function TextDiffView(props: TextDiffViewProps): JSX.Element {
           label="Left"
           encoding={leftEncoding}
           eol={eol.left}
+          eolDiff={flagEolDiff}
           mixedEol={leftText !== null && detectEol(leftText) === 'mixed'}
           disabled={!editableLeft}
           onEncodingChange={(enc) => onEncodingChange?.('left', enc)}
@@ -1160,6 +1176,7 @@ export function TextDiffView(props: TextDiffViewProps): JSX.Element {
           label="Right"
           encoding={rightEncoding}
           eol={eol.right}
+          eolDiff={flagEolDiff}
           mixedEol={rightText !== null && detectEol(rightText) === 'mixed'}
           disabled={!editableRight}
           onEncodingChange={(enc) => onEncodingChange?.('right', enc)}
@@ -1175,6 +1192,7 @@ function FormatControls({
   label,
   encoding,
   eol,
+  eolDiff,
   mixedEol,
   disabled,
   onEncodingChange,
@@ -1184,6 +1202,7 @@ function FormatControls({
   label: string;
   encoding: TextEncodingId;
   eol: 'lf' | 'crlf';
+  eolDiff: boolean;
   mixedEol: boolean;
   disabled: boolean;
   onEncodingChange(encoding: TextEncodingId): void;
@@ -1206,6 +1225,7 @@ function FormatControls({
       </select>
       <select
         aria-label={`${label} line endings`}
+        className={eolDiff ? 'awapi-textdiff__format-eol--diff' : undefined}
         value={eol}
         disabled={disabled}
         onChange={(e) => onEolChange(e.target.value as 'lf' | 'crlf')}

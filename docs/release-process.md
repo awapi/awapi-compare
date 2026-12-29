@@ -35,7 +35,7 @@ developer machines.
 
 - Feed: GitHub Releases on `awapi/awapi-compare` (public). The release
   workflow uploads `latest.yml`, `latest-mac.yml` and `latest-linux.yml`.
-- The app checks at startup (at most once a day) and from **Help → Check for
+- The app checks asynchronously at startup and from **Help → Check for
   Updates…**.
 - Windows and AppImage builds download and install in the app. macOS and
   `.deb` builds open the release page: macOS refuses self-updates without a

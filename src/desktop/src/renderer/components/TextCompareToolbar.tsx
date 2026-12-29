@@ -2,7 +2,9 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import {
   compileIgnorePatterns,
+  formatEolLabel,
   parsePatternText,
+  type LineEndingComparison,
   type TextCompareOptions,
   type TextCompareSummary,
 } from '../textCompare.js';
@@ -13,6 +15,8 @@ export interface TextCompareToolbarProps {
   onOptionsChange(patch: Partial<TextCompareOptions>): void;
   onResetOptions(): void;
   summary: TextCompareSummary;
+  /** Optional line-ending comparison between the two loaded sides. */
+  eolComparison?: LineEndingComparison;
   /** 1-based position of the current difference among important ones (0 = none selected). */
   position: number;
   onNext(): void;
@@ -39,6 +43,7 @@ export function TextCompareToolbar(props: TextCompareToolbarProps): JSX.Element 
     onOptionsChange,
     onResetOptions,
     summary,
+    eolComparison,
     position,
     onNext,
     onPrevious,
@@ -50,11 +55,25 @@ export function TextCompareToolbar(props: TextCompareToolbarProps): JSX.Element 
   } = props;
 
   const hasDiffs = summary.important > 0;
+  const eolDiff = eolComparison?.differ === true;
+  const eolImportant = eolDiff && !options.ignoreLineEndings;
+  const eolIgnored = eolDiff && options.ignoreLineEndings;
+  const eolText = eolComparison
+    ? `Line endings differ (${formatEolLabel(eolComparison.left)} vs ${formatEolLabel(eolComparison.right)})`
+    : 'Line endings differ';
+
   const counter = hasDiffs
     ? `Difference ${position > 0 ? position : '–'} of ${summary.important}`
-    : summary.ignored > 0
-      ? 'No important differences'
-      : 'No differences';
+    : eolImportant
+      ? eolText
+      : summary.ignored > 0 || eolIgnored
+        ? 'No important differences'
+        : 'No differences';
+
+  const counterSuffix: string[] = [];
+  if (hasDiffs && eolImportant) counterSuffix.push(eolText);
+  if (summary.ignored > 0) counterSuffix.push(`${summary.ignored} ignored`);
+  if (eolIgnored) counterSuffix.push('line endings ignored');
 
   return (
     <header className="awapi-textdiff__toolbar" role="toolbar" aria-label="Text compare">
@@ -82,9 +101,13 @@ export function TextCompareToolbar(props: TextCompareToolbarProps): JSX.Element 
         >
           ▼
         </button>
-        <span className="awapi-textdiff__counter" role="status" aria-live="polite">
+        <span
+          className={`awapi-textdiff__counter${eolImportant ? ' awapi-textdiff__counter--eol-diff' : ''}`}
+          role="status"
+          aria-live="polite"
+        >
           {counter}
-          {summary.ignored > 0 ? ` · ${summary.ignored} ignored` : ''}
+          {counterSuffix.length > 0 ? ` · ${counterSuffix.join(' · ')}` : ''}
         </span>
       </div>
       <div className="awapi-textdiff__group" role="group" aria-label="Copy difference">
@@ -181,10 +204,12 @@ function IgnorePopover({
 
   const { errors } = compileIgnorePatterns(options.ignorePatterns);
   const activeCount =
+    (options.ignoreLineEndings ? 1 : 0) +
+    (options.ignoreTrimWhitespace ? 1 : 0) +
     (options.ignoreAllWhitespace ? 1 : 0) +
+    (options.ignoreBlankLines ? 1 : 0) +
     (options.ignoreCase ? 1 : 0) +
-    (options.ignorePatterns.length > 0 ? 1 : 0) +
-    (options.ignoreTrimWhitespace ? 1 : 0);
+    (options.ignorePatterns.length > 0 ? 1 : 0);
 
   return (
     <div className="awapi-textdiff__popover-host" ref={rootRef}>
@@ -209,6 +234,14 @@ function IgnorePopover({
           <label className="awapi-textdiff__check">
             <input
               type="checkbox"
+              checked={options.ignoreLineEndings}
+              onChange={(e) => onOptionsChange({ ignoreLineEndings: e.target.checked })}
+            />
+            Line endings (CRLF / LF / CR)
+          </label>
+          <label className="awapi-textdiff__check">
+            <input
+              type="checkbox"
               checked={options.ignoreTrimWhitespace}
               onChange={(e) => onOptionsChange({ ignoreTrimWhitespace: e.target.checked })}
             />
@@ -221,6 +254,14 @@ function IgnorePopover({
               onChange={(e) => onOptionsChange({ ignoreAllWhitespace: e.target.checked })}
             />
             All whitespace
+          </label>
+          <label className="awapi-textdiff__check">
+            <input
+              type="checkbox"
+              checked={options.ignoreBlankLines}
+              onChange={(e) => onOptionsChange({ ignoreBlankLines: e.target.checked })}
+            />
+            Blank lines
           </label>
           <label className="awapi-textdiff__check">
             <input

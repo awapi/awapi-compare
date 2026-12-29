@@ -1,3 +1,4 @@
+import { cloneDiffOptions, type DiffOptions } from '@awapi/shared';
 import { createSessionStore, type SessionStore } from './sessionStore.js';
 
 /**
@@ -8,11 +9,26 @@ import { createSessionStore, type SessionStore } from './sessionStore.js';
  * entries are released only when a tab is actually closed.
  */
 const stores = new Map<string, SessionStore>();
+let defaultDiffOptionsProvider: (() => DiffOptions) | null = null;
+
+/**
+ * Register a provider for the default {@link DiffOptions} seeded into
+ * newly created compare-tab sessions. Wired once from `stores.ts` to
+ * avoid circular imports.
+ */
+export function setDefaultDiffOptionsProvider(
+  provider: (() => DiffOptions) | null,
+): void {
+  defaultDiffOptionsProvider = provider;
+}
 
 export function getSessionStore(tabId: string): SessionStore {
   let store = stores.get(tabId);
   if (!store) {
-    store = createSessionStore();
+    const defaults = defaultDiffOptionsProvider?.();
+    store = createSessionStore(
+      defaults ? { initial: { diffOptions: cloneDiffOptions(defaults) } } : undefined,
+    );
     stores.set(tabId, store);
   }
   return store;

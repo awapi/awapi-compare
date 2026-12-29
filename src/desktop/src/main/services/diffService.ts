@@ -3,6 +3,7 @@ import {
   diffOptionsFromMode,
   mergeDiffOptions,
   mtimeDeltaWithinTolerance,
+  usesTextContentIgnores,
   type ComparedPair,
   type CompareMode,
   type DiffOptions,
@@ -31,6 +32,18 @@ export interface ClassifyOptions {
   diffOptions?: DiffOptions;
 }
 
+export interface PairHashes {
+  left?: string;
+  right?: string;
+  /**
+   * Set to `true` when content comparison already proved the two sides
+   * cannot match (e.g. binary vs. text, or two binary files of different
+   * sizes when text-normalisation ignores prevented an early size bailout)
+   * without producing comparable digests.
+   */
+  unequal?: boolean;
+}
+
 /**
  * Pure pair classifier. Given left/right metadata (and optional content
  * hashes for content-comparison modes) returns the applicable
@@ -40,7 +53,7 @@ export function classifyPair(
   left: FsEntry | undefined,
   right: FsEntry | undefined,
   mode: CompareMode,
-  hashes?: { left?: string; right?: string },
+  hashes?: PairHashes,
   opts: ClassifyOptions = {},
 ): DiffStatus {
   if (!left && !right) {
@@ -77,16 +90,26 @@ export function classifyPair(
   }
 
   // Content-comparison mode (checksum / binary / rules):
+  const textIgnores = usesTextContentIgnores(options.content);
+
   // 1. Skip optimisation — when attributes already say equal.
   if (attributesIdentical && options.content.skipWhenAttributesMatch) {
     return 'identical';
   }
-  // 2. Size mismatch is conclusive without reading content.
-  if (!sizeEqual) {
+  // 2. Size mismatch is conclusive without reading content, unless text
+  //    normalisation ignores are active and allowed to override attributes
+  //    (e.g. CRLF vs. LF files have different byte lengths).
+  if (!sizeEqual && !(textIgnores && options.content.overrideAttributesResult)) {
     return tieStatus;
   }
 
-  // 3. Sizes match → need hashes to decide content equality.
+  // 3. Need hashes (or an explicit `unequal` verdict) to decide content equality.
+  if (hashes?.unequal) {
+    if (!options.content.overrideAttributesResult && attributesIdentical) {
+      return 'identical';
+    }
+    return tieStatus;
+  }
   const lh = hashes?.left;
   const rh = hashes?.right;
   if (lh === undefined || rh === undefined) {

@@ -104,6 +104,39 @@ export type RuleVerdict = 'kept' | 'excluded';
 export type ContentCompareMode = 'off' | 'checksum' | 'binary' | 'rules';
 
 /**
+ * Text-normalisation ignores applied to text files during content comparison
+ * (when content mode is `'checksum'` or `'rules'`). Binary files are always
+ * compared by raw bytes.
+ */
+export interface TextContentIgnoreOptions {
+  /** Treat CRLF, LF, and CR line endings as equivalent for text files. */
+  ignoreLineEndings: boolean;
+  /** Ignore leading and trailing whitespace on each line of text files. */
+  ignoreTrimWhitespace: boolean;
+  /** Ignore all whitespace differences within lines of text files. */
+  ignoreAllWhitespace: boolean;
+  /** Ignore blank-line-only differences in text files. */
+  ignoreBlankLines: boolean;
+  /** Ignore letter case differences in text files. */
+  ignoreCase: boolean;
+}
+
+export interface ContentDiffOptions extends TextContentIgnoreOptions {
+  mode: ContentCompareMode;
+  /**
+   * When true, content comparison is skipped if the attribute checks
+   * already concluded the files are equal.
+   */
+  skipWhenAttributesMatch: boolean;
+  /**
+   * When true, the content-comparison verdict overrides the
+   * attribute verdict (e.g. files with different mtimes but identical
+   * content are reported as identical).
+   */
+  overrideAttributesResult: boolean;
+}
+
+/**
  * Per-session match policy. Controls (a) how entries on the two sides
  * are paired up, (b) which attributes count as "the same", and (c) how
  * file content is compared. Lives on the {@link Session} and is passed
@@ -150,20 +183,7 @@ export interface DiffOptions {
      */
     unicodeNormalize: boolean;
   };
-  content: {
-    mode: ContentCompareMode;
-    /**
-     * When true, content comparison is skipped if the attribute checks
-     * already concluded the files are equal.
-     */
-    skipWhenAttributesMatch: boolean;
-    /**
-     * When true, the content-comparison verdict overrides the
-     * attribute verdict (e.g. files with different mtimes but identical
-     * content are reported as identical).
-     */
-    overrideAttributesResult: boolean;
-  };
+  content: ContentDiffOptions;
 }
 
 export interface Session {
